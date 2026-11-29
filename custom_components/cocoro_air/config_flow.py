@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+import logging
 from typing import Any
 
 from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
@@ -18,6 +19,8 @@ import voluptuous as vol
 from .api import AuthenticationError, CocoroClient, CocoroError
 from .const import DOMAIN, Service
 from .migration import VERSION
+
+_LOGGER = logging.getLogger(__name__)
 
 _PASSWORD = TextSelector(
     TextSelectorConfig(type=TextSelectorType.PASSWORD, autocomplete="current-password")
@@ -46,9 +49,11 @@ class CocoroConfigFlow(ConfigFlow, domain=DOMAIN):
             )
             try:
                 await client.async_login()
-            except AuthenticationError:
+            except AuthenticationError as err:
+                _LOGGER.debug("Sign-in to %s failed: %s", service.upper(), err)
                 return {"base": "invalid_auth"}
-            except CocoroError:
+            except CocoroError as err:
+                _LOGGER.debug("Cannot sign in to %s: %s", service.upper(), err)
                 return {"base": "cannot_connect"}
         return {}
 

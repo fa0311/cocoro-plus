@@ -44,6 +44,22 @@ Entries are migrated on the first start; nothing has to be set up again.
 - Compatibility aliases from before 1.2 are removed: the water-tank sensor (use the binary sensor), the humidification switch (use the humidifier) and the air-quality sensor (use the cleanliness level).
 - Actions require `device_id`; it can no longer be omitted when there is only one appliance.
 
+## Authentication diagnostics
+
+If signing in or reauthentication fails, enable debug logging for `custom_components.cocoro_air`: use **Enable debug logging** on the integration's page, or for a failure during startup add this to `configuration.yaml` and restart:
+
+```yaml
+logger:
+  logs:
+    custom_components.cocoro_air: debug
+```
+
+Reproduce the failure once and collect the integration's log lines from the start of the login to the failure. When reporting, include the integration version, the Home Assistant version, and whether it happened at startup, while adding the integration, or during reauthentication.
+
+The log shows each login stage with its method, known endpoint and status, including redirects, and fixed labels for what a login page reports (wrong credentials, CAPTCHA, blocked account, rate limiting). These labels are hints, not definitive reasons. Failed API requests are logged with their route, status and content type. Unknown hosts and paths are redacted; credentials, cookies, query strings, fragments and response bodies are never logged by this integration. Do not enable `httpx`, `httpx2` or `httpcore` logging for a public report: those libraries log full authentication URLs.
+
+A 403 from Sharp's own login endpoint, before any credentials are sent, is reported as a connection problem and retried, not as a rejected password.
+
 ## Actions
 
 Actions are available in **Developer tools → Actions** under `cocoro_air`. Each acts on the Home Assistant device selected as `device_id`.
