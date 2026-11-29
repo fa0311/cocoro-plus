@@ -2,66 +2,46 @@
   "config": {
     "step": {
       "user": {
-        "title": "COCORO MEMBERS login",
-        "description": "Enter the account used by COCORO AIR and COCORO WASH. Registered air cleaners and washers will be discovered automatically.",
+        "title": "Sign in to COCORO MEMBERS",
+        "description": "Enter the account used with COCORO AIR and COCORO WASH. Its air cleaners and washers are added automatically, including those registered later.",
         "data": {
           "email": "Email",
           "password": "Password"
-        }
-      },
-      "device": {
-        "title": "Select appliances",
-        "description": "Select the appliances to add to Home Assistant.",
-        "data": {
-          "devices": "Appliances"
+        },
+        "data_description": {
+          "email": "The email address of your COCORO MEMBERS account.",
+          "password": "The password of your COCORO MEMBERS account."
         }
       },
       "reauth_confirm": {
         "title": "Sign in again",
-        "description": "Enter the credentials for the account containing your configured appliances.",
+        "description": "The stored password for {email} no longer works.",
         "data": {
-          "email": "Email",
           "password": "Password"
+        },
+        "data_description": {
+          "password": "The current password of your COCORO MEMBERS account."
         }
       },
       "reconfigure": {
-        "title": "Update login credentials",
-        "description": "Enter the credentials for the account containing your configured appliances.",
+        "title": "Update the password",
+        "description": "Replace the stored password for {email}.",
         "data": {
-          "email": "Email",
           "password": "Password"
+        },
+        "data_description": {
+          "password": "The current password of your COCORO MEMBERS account."
         }
       }
     },
     "error": {
-      "invalid_auth": "Login failed. Check your credentials. If verification is required, sign in through the official website first.",
-      "cannot_connect": "Cannot connect to COCORO. Try again later.",
-      "select_device": "Select at least one available appliance.",
-      "wrong_account": "This account does not contain all the configured appliances."
-    },
-    "abort": {
-      "already_configured": "These appliances are already configured. Use Configure on the existing entry to add appliances.",
-      "no_devices_found": "No supported air cleaners or washers were found. Register appliances using the official COCORO app first.",
-      "reauth_successful": "Authentication updated successfully.",
-      "reconfigure_successful": "Configuration updated."
-    }
-  },
-  "options": {
-    "step": {
-      "init": {
-        "title": "Select appliances",
-        "description": "Appliances are rediscovered using the saved account. Select the appliances to monitor.",
-        "data": {
-          "devices": "Appliances"
-        }
-      }
-    },
-    "error": {
-      "select_device": "Select at least one available appliance."
-    },
-    "abort": {
-      "invalid_auth": "Login failed. Check your credentials. If verification is required, sign in through the official website first.",
+      "invalid_auth": "Sign-in failed. Check your credentials. If verification is required, sign in on the official website first.",
       "cannot_connect": "Cannot connect to COCORO. Try again later."
+    },
+    "abort": {
+      "already_configured": "This account is already configured.",
+      "reauth_successful": "The password was updated.",
+      "reconfigure_successful": "The password was updated."
     }
   },
   "entity": {
@@ -89,9 +69,6 @@
       },
       "remaining_time": {
         "name": "Remaining time"
-      },
-      "air_quality": {
-        "name": "Air quality"
       },
       "operating_status": {
         "name": "Operating status"
@@ -215,9 +192,6 @@
       },
       "cleanliness_level": {
         "name": "Cleanliness level"
-      },
-      "water_tank": {
-        "name": "Water tank"
       }
     },
     "binary_sensor": {
@@ -298,9 +272,6 @@
       "cloud": {
         "name": "Cloud home fit"
       },
-      "humidification": {
-        "name": "Humidification"
-      },
       "notify_air_cleaner": {
         "name": "Air cleaner notification"
       },
@@ -331,7 +302,257 @@
     },
     "humidifier": {
       "humidity_mode": {
-        "name": "Humidity Mode"
+        "name": "Humidity mode"
+      }
+    }
+  },
+  "exceptions": {
+    "device_not_found": {
+      "message": "The device is not an appliance of a loaded COCORO account."
+    },
+    "unsupported_appliance": {
+      "message": "This action is not available for this kind of appliance."
+    }
+  },
+  "selector": {
+    "history_kind": {
+      "options": {
+        "air": "Air measurements",
+        "cost_daily": "Daily electricity cost",
+        "cost_monthly": "Monthly electricity cost"
+      }
+    },
+    "pet_species": {
+      "options": {
+        "dog": "Dog",
+        "cat": "Cat"
+      }
+    },
+    "pet_sex": {
+      "options": {
+        "male": "Male",
+        "female": "Female"
+      }
+    },
+    "supply": {
+      "options": {
+        "dust_filter": "Dust filter",
+        "deodorizing_filter": "Deodorizing filter",
+        "humidifying_filter": "Humidifying filter",
+        "ion_cartridge": "Ion cartridge",
+        "pci_unit": "Ion unit",
+        "ac_filter_care": "AC filter",
+        "dust_box": "Dust box",
+        "back_panel": "Back panel",
+        "air_filter": "Air filter",
+        "prefilter": "Prefilter",
+        "humidifying_prefilter": "Humidifying prefilter"
+      }
+    },
+    "supply_action": {
+      "options": {
+        "clean": "Cleaned",
+        "replace": "Replaced"
+      }
+    }
+  },
+  "services": {
+    "get_cloud_info": {
+      "name": "Get cloud information",
+      "description": "Reads capabilities, supported modes, supplies, registered pets, notification settings and the hourly electricity tariff.",
+      "fields": {
+        "device_id": {
+          "name": "Air cleaner",
+          "description": "The air cleaner to act on."
+        }
+      }
+    },
+    "get_weather": {
+      "name": "Get outdoor air information",
+      "description": "Reads the weather, pollen, outdoor PM2.5, yellow sand and laundry forecast for the appliance's location.",
+      "fields": {
+        "device_id": {
+          "name": "Air cleaner",
+          "description": "The air cleaner to act on."
+        },
+        "date": {
+          "name": "Date",
+          "description": "A date accepted by Sharp's weather API. Defaults to today."
+        }
+      }
+    },
+    "get_history": {
+      "name": "Get history",
+      "description": "Reads recorded air measurements or daily/monthly electricity costs, in JPY.",
+      "fields": {
+        "device_id": {
+          "name": "Air cleaner",
+          "description": "The air cleaner to act on."
+        },
+        "kind": {
+          "name": "Kind",
+          "description": "What to read."
+        },
+        "from_time": {
+          "name": "From",
+          "description": "Start of the period, with a timezone."
+        },
+        "to_time": {
+          "name": "To",
+          "description": "End of the period, with a timezone."
+        },
+        "count": {
+          "name": "Count",
+          "description": "Maximum number of records."
+        },
+        "offset": {
+          "name": "Offset",
+          "description": "Number of records to skip."
+        }
+      }
+    },
+    "set_pet": {
+      "name": "Register or update pet",
+      "description": "Registers a dog or cat, or updates an existing one while keeping the attributes not listed here.",
+      "fields": {
+        "device_id": {
+          "name": "Air cleaner",
+          "description": "The air cleaner to act on."
+        },
+        "pet_id": {
+          "name": "Pet ID",
+          "description": "The ID from Get cloud information to update a pet. Leave empty to register a new one."
+        },
+        "name": {
+          "name": "Name",
+          "description": "The pet's name, up to 20 characters."
+        },
+        "species": {
+          "name": "Species",
+          "description": "Dog or cat."
+        },
+        "sex": {
+          "name": "Sex",
+          "description": "The pet's sex."
+        },
+        "breed": {
+          "name": "Breed",
+          "description": "The pet's breed, up to 20 characters."
+        }
+      }
+    },
+    "delete_pet": {
+      "name": "Remove pet",
+      "description": "Removes a registered pet, and its pet mode where applicable.",
+      "fields": {
+        "device_id": {
+          "name": "Air cleaner",
+          "description": "The air cleaner to act on."
+        },
+        "pet_id": {
+          "name": "Pet ID",
+          "description": "The ID from Get cloud information."
+        }
+      }
+    },
+    "set_notifications": {
+      "name": "Set cloud notifications",
+      "description": "Changes the given notification preferences and keeps the others. Notifications are delivered by Sharp, not by Home Assistant.",
+      "fields": {
+        "device_id": {
+          "name": "Air cleaner",
+          "description": "The air cleaner to act on."
+        },
+        "preferences": {
+          "name": "Preferences",
+          "description": "air_cleaner and temperature (booleans), temperature_lower and temperature_upper (0–40 °C)."
+        }
+      }
+    },
+    "set_electricity_tariff": {
+      "name": "Set electricity tariff",
+      "description": "Sets the hourly electricity prices used for cost estimates.",
+      "fields": {
+        "device_id": {
+          "name": "Air cleaner",
+          "description": "The air cleaner to act on."
+        },
+        "hourly_prices": {
+          "name": "Hourly prices",
+          "description": "24 prices in JPY/kWh, for hours 0 to 23."
+        }
+      }
+    },
+    "maintain_supply": {
+      "name": "Record supply maintenance",
+      "description": "Records that a supply was cleaned or replaced. Replacing also resets the appliance's usage counter where the official application does. Use only after the actual maintenance.",
+      "fields": {
+        "device_id": {
+          "name": "Air cleaner",
+          "description": "The air cleaner to act on."
+        },
+        "supply": {
+          "name": "Supply",
+          "description": "The supply that was maintained."
+        },
+        "action": {
+          "name": "Action",
+          "description": "What was done."
+        }
+      }
+    },
+    "set_prefilter": {
+      "name": "Set disposable prefilter use",
+      "description": "Starts or stops the use of a disposable prefilter. Starting records a new care baseline.",
+      "fields": {
+        "device_id": {
+          "name": "Air cleaner",
+          "description": "The air cleaner to act on."
+        },
+        "supply": {
+          "name": "Prefilter",
+          "description": "The prefilter in question."
+        },
+        "active": {
+          "name": "In use",
+          "description": "Whether the prefilter is fitted."
+        }
+      }
+    },
+    "get_wash_course": {
+      "name": "Get washing course",
+      "description": "Reads the appliance-specific details of a course from the official COCORO WASH catalogue.",
+      "fields": {
+        "device_id": {
+          "name": "Washer",
+          "description": "The washer to act on."
+        },
+        "course_id": {
+          "name": "Course ID",
+          "description": "The idCode from the course's link in the official catalogue."
+        }
+      }
+    },
+    "send_wash_course": {
+      "name": "Download washing course",
+      "description": "Sends a downloadable course to the washer. To run it, select the download course and press start on the appliance.",
+      "fields": {
+        "device_id": {
+          "name": "Washer",
+          "description": "The washer to act on."
+        },
+        "course_id": {
+          "name": "Course ID",
+          "description": "The idCode from the course's link in the official catalogue."
+        },
+        "slot": {
+          "name": "Slot",
+          "description": "The download slot, checked against those the appliance has."
+        },
+        "drying": {
+          "name": "Drying",
+          "description": "Whether to include drying, where the course supports it."
+        }
       }
     }
   }

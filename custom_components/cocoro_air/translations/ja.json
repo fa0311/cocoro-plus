@@ -3,65 +3,45 @@
     "step": {
       "user": {
         "title": "COCORO MEMBERSにログイン",
-        "description": "COCORO AIR・COCORO WASHで使用しているアカウントを入力してください。登録済みの空気清浄機と洗濯機を自動検出します。",
+        "description": "COCORO AIR・COCORO WASHで使用しているアカウントを入力してください。登録済みの空気清浄機と洗濯機は、あとから登録したものも含めて自動で追加されます。",
         "data": {
           "email": "メールアドレス",
           "password": "パスワード"
-        }
-      },
-      "device": {
-        "title": "機器を選択",
-        "description": "Home Assistantに追加する機器を選択してください。",
-        "data": {
-          "devices": "機器"
+        },
+        "data_description": {
+          "email": "COCORO MEMBERSアカウントのメールアドレス。",
+          "password": "COCORO MEMBERSアカウントのパスワード。"
         }
       },
       "reauth_confirm": {
         "title": "再ログイン",
-        "description": "設定済みの機器が登録されているアカウントを入力してください。",
+        "description": "{email} の保存済みパスワードが使えなくなりました。",
         "data": {
-          "email": "メールアドレス",
           "password": "パスワード"
+        },
+        "data_description": {
+          "password": "COCORO MEMBERSアカウントの現在のパスワード。"
         }
       },
       "reconfigure": {
-        "title": "ログイン情報を変更",
-        "description": "設定済みの機器が登録されているアカウントを入力してください。",
+        "title": "パスワードを変更",
+        "description": "{email} の保存済みパスワードを置き換えます。",
         "data": {
-          "email": "メールアドレス",
           "password": "パスワード"
+        },
+        "data_description": {
+          "password": "COCORO MEMBERSアカウントの現在のパスワード。"
         }
       }
     },
     "error": {
-      "invalid_auth": "ログインに失敗しました。認証情報を確認してください。追加認証が必要な場合は公式サイトでログインしてください。",
-      "cannot_connect": "COCOROに接続できません。時間をおいて再度お試しください。",
-      "select_device": "利用可能な機器を1台以上選択してください。",
-      "wrong_account": "このアカウントに設定済みのすべての機器が登録されていません。"
-    },
-    "abort": {
-      "already_configured": "この機器は設定済みです。既存の統合の「設定」から機器を追加できます。",
-      "no_devices_found": "対応する空気清浄機または洗濯機が見つかりません。公式アプリで機器を登録してください。",
-      "reauth_successful": "認証情報を更新しました。",
-      "reconfigure_successful": "設定を更新しました。"
-    }
-  },
-  "options": {
-    "step": {
-      "init": {
-        "title": "機器を選択",
-        "description": "保存済みのアカウントで機器を再検出しました。利用する機器を選択してください。",
-        "data": {
-          "devices": "機器"
-        }
-      }
-    },
-    "error": {
-      "select_device": "利用可能な機器を1台以上選択してください。"
-    },
-    "abort": {
       "invalid_auth": "ログインに失敗しました。認証情報を確認してください。追加認証が必要な場合は公式サイトでログインしてください。",
       "cannot_connect": "COCOROに接続できません。時間をおいて再度お試しください。"
+    },
+    "abort": {
+      "already_configured": "このアカウントは設定済みです。",
+      "reauth_successful": "パスワードを更新しました。",
+      "reconfigure_successful": "パスワードを更新しました。"
     }
   },
   "entity": {
@@ -89,9 +69,6 @@
       },
       "remaining_time": {
         "name": "残り時間"
-      },
-      "air_quality": {
-        "name": "空気の汚れ"
       },
       "operating_status": {
         "name": "運転モード"
@@ -215,9 +192,6 @@
       },
       "cleanliness_level": {
         "name": "空気の汚れレベル"
-      },
-      "water_tank": {
-        "name": "水タンク"
       }
     },
     "binary_sensor": {
@@ -298,9 +272,6 @@
       "cloud": {
         "name": "クラウド自動運転"
       },
-      "humidification": {
-        "name": "加湿"
-      },
       "notify_air_cleaner": {
         "name": "空気清浄機の通知"
       },
@@ -332,6 +303,256 @@
     "humidifier": {
       "humidity_mode": {
         "name": "加湿設定"
+      }
+    }
+  },
+  "exceptions": {
+    "device_not_found": {
+      "message": "このデバイスは、読み込み済みのCOCOROアカウントの機器ではありません。"
+    },
+    "unsupported_appliance": {
+      "message": "この種類の機器では、このアクションを使用できません。"
+    }
+  },
+  "selector": {
+    "history_kind": {
+      "options": {
+        "air": "空気の測定値",
+        "cost_daily": "日ごとの電気代",
+        "cost_monthly": "月ごとの電気代"
+      }
+    },
+    "pet_species": {
+      "options": {
+        "dog": "犬",
+        "cat": "猫"
+      }
+    },
+    "pet_sex": {
+      "options": {
+        "male": "オス",
+        "female": "メス"
+      }
+    },
+    "supply": {
+      "options": {
+        "dust_filter": "集じんフィルター",
+        "deodorizing_filter": "脱臭フィルター",
+        "humidifying_filter": "加湿フィルター",
+        "ion_cartridge": "銀イオンカートリッジ",
+        "pci_unit": "イオンユニット",
+        "ac_filter_care": "エアコンフィルター",
+        "dust_box": "ダストボックス",
+        "back_panel": "後ろパネル",
+        "air_filter": "エアフィルター",
+        "prefilter": "使い捨てプレフィルター",
+        "humidifying_prefilter": "加湿プレフィルター"
+      }
+    },
+    "supply_action": {
+      "options": {
+        "clean": "お手入れした",
+        "replace": "交換した"
+      }
+    }
+  },
+  "services": {
+    "get_cloud_info": {
+      "name": "クラウド情報を取得",
+      "description": "対応機能、利用できる運転モード、消耗品、登録済みのペット、通知設定、時間帯別の電気料金を読み取ります。",
+      "fields": {
+        "device_id": {
+          "name": "空気清浄機",
+          "description": "対象の空気清浄機。"
+        }
+      }
+    },
+    "get_weather": {
+      "name": "屋外の空気情報を取得",
+      "description": "機器の設置場所の天気、花粉、屋外PM2.5、黄砂、洗濯指数の予報を読み取ります。",
+      "fields": {
+        "device_id": {
+          "name": "空気清浄機",
+          "description": "対象の空気清浄機。"
+        },
+        "date": {
+          "name": "日付",
+          "description": "シャープの天気APIが受け付ける日付。省略すると今日。"
+        }
+      }
+    },
+    "get_history": {
+      "name": "履歴を取得",
+      "description": "記録された空気の測定値、または日ごと・月ごとの電気代(円)を読み取ります。",
+      "fields": {
+        "device_id": {
+          "name": "空気清浄機",
+          "description": "対象の空気清浄機。"
+        },
+        "kind": {
+          "name": "種類",
+          "description": "読み取る内容。"
+        },
+        "from_time": {
+          "name": "開始",
+          "description": "期間の開始日時(タイムゾーン付き)。"
+        },
+        "to_time": {
+          "name": "終了",
+          "description": "期間の終了日時(タイムゾーン付き)。"
+        },
+        "count": {
+          "name": "件数",
+          "description": "取得する最大件数。"
+        },
+        "offset": {
+          "name": "オフセット",
+          "description": "読み飛ばす件数。"
+        }
+      }
+    },
+    "set_pet": {
+      "name": "ペットを登録・更新",
+      "description": "犬または猫を登録します。既存のペットを更新する場合、ここにない項目は保持されます。",
+      "fields": {
+        "device_id": {
+          "name": "空気清浄機",
+          "description": "対象の空気清浄機。"
+        },
+        "pet_id": {
+          "name": "ペットID",
+          "description": "更新するペットのID(「クラウド情報を取得」で確認)。新規登録では空にします。"
+        },
+        "name": {
+          "name": "名前",
+          "description": "ペットの名前(20文字まで)。"
+        },
+        "species": {
+          "name": "種類",
+          "description": "犬または猫。"
+        },
+        "sex": {
+          "name": "性別",
+          "description": "ペットの性別。"
+        },
+        "breed": {
+          "name": "品種",
+          "description": "ペットの品種(20文字まで)。"
+        }
+      }
+    },
+    "delete_pet": {
+      "name": "ペットを削除",
+      "description": "登録済みのペットを削除します。該当するペットモードも削除されます。",
+      "fields": {
+        "device_id": {
+          "name": "空気清浄機",
+          "description": "対象の空気清浄機。"
+        },
+        "pet_id": {
+          "name": "ペットID",
+          "description": "「クラウド情報を取得」で確認できるID。"
+        }
+      }
+    },
+    "set_notifications": {
+      "name": "クラウド通知を設定",
+      "description": "指定した通知設定だけを変更し、ほかは保持します。通知はHome Assistantではなくシャープから届きます。",
+      "fields": {
+        "device_id": {
+          "name": "空気清浄機",
+          "description": "対象の空気清浄機。"
+        },
+        "preferences": {
+          "name": "設定",
+          "description": "air_cleaner・temperature(真偽値)、temperature_lower・temperature_upper(0〜40℃)。"
+        }
+      }
+    },
+    "set_electricity_tariff": {
+      "name": "電気料金単価を設定",
+      "description": "電気代の目安に使う時間帯別の単価を設定します。",
+      "fields": {
+        "device_id": {
+          "name": "空気清浄機",
+          "description": "対象の空気清浄機。"
+        },
+        "hourly_prices": {
+          "name": "時間帯別単価",
+          "description": "0時から23時までの24個の単価(円/kWh)。"
+        }
+      }
+    },
+    "maintain_supply": {
+      "name": "消耗品のお手入れを記録",
+      "description": "消耗品をお手入れ・交換したことを記録します。交換では、公式アプリと同じ場合に限り機器の使用量カウンターもリセットします。実際に作業したあとにだけ使ってください。",
+      "fields": {
+        "device_id": {
+          "name": "空気清浄機",
+          "description": "対象の空気清浄機。"
+        },
+        "supply": {
+          "name": "消耗品",
+          "description": "お手入れした消耗品。"
+        },
+        "action": {
+          "name": "作業",
+          "description": "行った作業。"
+        }
+      }
+    },
+    "set_prefilter": {
+      "name": "使い捨てプレフィルターの使用を設定",
+      "description": "使い捨てプレフィルターの使用を開始または終了します。開始するとお手入れの基準日時が記録されます。",
+      "fields": {
+        "device_id": {
+          "name": "空気清浄機",
+          "description": "対象の空気清浄機。"
+        },
+        "supply": {
+          "name": "プレフィルター",
+          "description": "対象のプレフィルター。"
+        },
+        "active": {
+          "name": "使用中",
+          "description": "プレフィルターを取り付けているかどうか。"
+        }
+      }
+    },
+    "get_wash_course": {
+      "name": "洗濯コースを取得",
+      "description": "公式のCOCORO WASHコース一覧にあるコースについて、機器ごとの詳細を読み取ります。",
+      "fields": {
+        "device_id": {
+          "name": "洗濯機",
+          "description": "対象の洗濯機。"
+        },
+        "course_id": {
+          "name": "コースID",
+          "description": "公式コース一覧のリンクにある idCode。"
+        }
+      }
+    },
+    "send_wash_course": {
+      "name": "洗濯コースをダウンロード",
+      "description": "ダウンロード対応コースを洗濯機に送ります。運転するには、本体でダウンロードコースを選んでスタートを押してください。",
+      "fields": {
+        "device_id": {
+          "name": "洗濯機",
+          "description": "対象の洗濯機。"
+        },
+        "course_id": {
+          "name": "コースID",
+          "description": "公式コース一覧のリンクにある idCode。"
+        },
+        "slot": {
+          "name": "スロット",
+          "description": "ダウンロード先のスロット。機器が持つ範囲かどうか確認されます。"
+        },
+        "drying": {
+          "name": "乾燥",
+          "description": "コースが対応している場合に乾燥まで行うかどうか。"
+        }
       }
     }
   }

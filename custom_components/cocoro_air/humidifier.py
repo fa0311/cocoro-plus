@@ -1,53 +1,53 @@
-"""Retain the existing AIR humidity-mode entity."""
+"""Humidification of humidifying air cleaners."""
 
 from __future__ import annotations
 
-from homeassistant.components.humidifier import HumidifierDeviceClass, HumidifierEntity
-from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from typing import Any
 
-from .const import DOMAIN, Service
-from .coordinator import CocoroCoordinator
-from .entity import CocoroEntity
+from homeassistant.components.humidifier import (
+    HumidifierDeviceClass,
+    HumidifierEntity,
+)
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+
+from .coordinator import CocoroAirCoordinator, CocoroConfigEntry
+from .entity import CocoroEntity, async_add_appliance_entities
 
 PARALLEL_UPDATES = 1
 
 
 async def async_setup_entry(
-    hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
+    hass: HomeAssistant,
+    entry: CocoroConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Only air cleaners with controllable humidification get this entity."""
-    async_add_entities(
-        CocoroAirHumidifier(coordinator)
-        for coordinator in hass.data[DOMAIN][entry.entry_id].coordinators
-        if coordinator.device.service == Service.AIR
-        and coordinator.device.has_humidifier
+    """Set up the humidifier of every air cleaner that can be told to humidify."""
+    async_add_appliance_entities(
+        entry,
+        async_add_entities,
+        air=lambda coordinator: (
+            [CocoroHumidifier(coordinator)]
+            if coordinator.device.can_control_humidifier
+            else []
+        ),
     )
 
 
-class CocoroAirHumidifier(CocoroEntity, HumidifierEntity):
-    """Humidity mode, with the original unique ID and on/off semantics."""
+class CocoroHumidifier(CocoroEntity[CocoroAirCoordinator], HumidifierEntity):
+    """Whether humidification is enabled; Sharp offers no target humidity."""
 
-    _attr_translation_key = "humidity_mode"
     _attr_device_class = HumidifierDeviceClass.HUMIDIFIER
 
-    def __init__(self, coordinator: CocoroCoordinator) -> None:
+    def __init__(self, coordinator: CocoroAirCoordinator) -> None:
         super().__init__(coordinator, "humidity_mode")
 
     @property
     def is_on(self) -> bool | None:
-        return (self.coordinator.data or {}).get("humidity_mode")
+        return self.state_data.get("humidity_mode")
 
-    @property
-    def icon(self) -> str:
-        return "mdi:air-humidifier" if self.is_on else "mdi:air-humidifier-off"
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        await self.coordinator.async_control("humidification", True)
 
-    async def _async_set_mode(self, enabled: bool) -> None:
-        await self.coordinator.async_control("humidification", enabled)
-
-    async def async_turn_on(self, **kwargs) -> None:
-        await self._async_set_mode(True)
-
-    async def async_turn_off(self, **kwargs) -> None:
-        await self._async_set_mode(False)
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        await self.coordinator.async_control("humidification", False)

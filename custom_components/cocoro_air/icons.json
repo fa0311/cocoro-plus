@@ -1,0 +1,44 @@
+{
+  "entity": {
+    "binary_sensor": {
+      "reserved": { "default": "mdi:calendar-clock" },
+      "water_tank": { "default": "mdi:water" }
+    },
+    "button": {
+      "refresh": { "default": "mdi:cloud-refresh" }
+    },
+    "fan": {
+      "fan": { "default": "mdi:air-purifier" }
+    },
+    "humidifier": {
+      "humidity_mode": {
+        "default": "mdi:air-humidifier",
+        "state": { "off": "mdi:air-humidifier-off" }
+      }
+    },
+    "sensor": {
+      "cleaned_air_volume": { "default": "mdi:air-purifier" },
+      "cleanliness_level": { "default": "mdi:air-filter" },
+      "dust_level": { "default": "mdi:blur" },
+      "odor_level": { "default": "mdi:scent" },
+      "operation_state": { "default": "mdi:washing-machine" },
+      "remaining_time": { "default": "mdi:timer-outline" }
+    },
+    "switch": {
+      "power": { "default": "mdi:air-purifier" }
+    }
+  },
+  "services": {
+    "delete_pet": { "service": "mdi:paw-off" },
+    "get_cloud_info": { "service": "mdi:cloud-download" },
+    "get_history": { "service": "mdi:chart-line" },
+    "get_wash_course": { "service": "mdi:washing-machine" },
+    "get_weather": { "service": "mdi:weather-partly-cloudy" },
+    "maintain_supply": { "service": "mdi:air-filter" },
+    "send_wash_course": { "service": "mdi:download" },
+    "set_electricity_tariff": { "service": "mdi:currency-jpy" },
+    "set_notifications": { "service": "mdi:bell-cog" },
+    "set_pet": { "service": "mdi:paw" },
+    "set_prefilter": { "service": "mdi:air-filter" }
+  }
+}

@@ -39,7 +39,8 @@ ACTIVE_STATES = {
     "tub_drying",
     "water_path_cleaning",
 }
-STATE_OPTIONS = list(dict.fromkeys(OPERATION_STATES.values())) + [
+STATE_OPTIONS = [
+    *dict.fromkeys(OPERATION_STATES.values()),
     "reserved",
     "error",
     "tub_cleaning",
@@ -107,14 +108,14 @@ def parse_wash_data(data: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 class WashDevice:
-    """Expose washer state through its WASH session."""
+    """A washer reached through the WASH session."""
 
-    def __init__(self, session: CocoroClient, device: Device) -> None:
-        self.session = session
+    def __init__(self, client: CocoroClient, device: Device) -> None:
+        self.client = client
         self.device = device
 
     async def async_update(self) -> dict[str, Any]:
-        body = await self.session.async_request(
+        body = await self.client.async_request(
             "sensors",
             "sensors_021",
             params={
@@ -123,12 +124,11 @@ class WashDevice:
                 "epc": WASH_PROPERTIES,
             },
         )
-        data = body["data"]
-        return parse_wash_data(data)
+        return parse_wash_data(body["data"])
 
     async def async_get_course(self, course_id: str) -> dict:
         """Fetch the same device-specific course detail used by the official page."""
-        body = await self.session.async_request(
+        body = await self.client.async_request(
             "sensors",
             "sensors_post_021",
             method="POST",
@@ -150,7 +150,7 @@ class WashDevice:
     ) -> dict:
         """Download a course; starting it requires the appliance's physical button."""
         course = await self.async_get_course(course_id)
-        body = await self.session.async_request(
+        body = await self.client.async_request(
             "sensors",
             "sensors_021",
             params={
@@ -166,7 +166,7 @@ class WashDevice:
             raise ValueError("Download slot does not exist on this appliance")
         commands = course_commands(course, properties["0xF1"], slot, drying)
         try:
-            await self.session.async_request(
+            await self.client.async_request(
                 "sync/epc",
                 "sync_epc_032",
                 method="POST",
@@ -193,7 +193,7 @@ class WashDevice:
 
     async def async_registered_course(self, capabilities: bytes, slot: int):
         """Read a download slot using the official DownloadFavorite lookup."""
-        body = await self.session.async_request(
+        body = await self.client.async_request(
             "sensors",
             "sensors_021",
             params={
@@ -210,7 +210,7 @@ class WashDevice:
         )
         if short_id == 0:
             return None
-        body = await self.session.async_request(
+        body = await self.client.async_request(
             "sensors",
             "sensors_post_021",
             method="POST",

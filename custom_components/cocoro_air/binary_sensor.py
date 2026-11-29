@@ -1,127 +1,158 @@
-"""Binary sensors for AIR water tanks and WASH operation status."""
+"""Binary sensors for air cleaners and washers."""
 
 from __future__ import annotations
+
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 
 from homeassistant.components.binary_sensor import (
     BinarySensorDeviceClass,
     BinarySensorEntity,
     BinarySensorEntityDescription,
 )
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import DOMAIN, Service
-from .coordinator import CocoroCoordinator
-from .entity import CocoroAirEntity, CocoroEntity, coordinators
+from .api import Device
+from .coordinator import (
+    CocoroAirCoordinator,
+    CocoroConfigEntry,
+    CocoroCoordinator,
+    CocoroWashCoordinator,
+)
+from .entity import (
+    CocoroEntity,
+    async_add_appliance_entities,
+    async_add_supply_entities,
+)
 
-AIR_BINARY_SENSORS = (
-    BinarySensorEntityDescription(
-        key="water_tank",
-        translation_key="water_tank",
-        device_class=BinarySensorDeviceClass.MOISTURE,
-        icon="mdi:water",
-    ),
-)
-WASH_BINARY_SENSORS = (
-    BinarySensorEntityDescription(
-        key="running",
-        translation_key="running",
-        device_class=BinarySensorDeviceClass.RUNNING,
-    ),
-    BinarySensorEntityDescription(
-        key="reserved", translation_key="reserved", icon="mdi:calendar-clock"
-    ),
-    BinarySensorEntityDescription(
-        key="fault",
-        translation_key="fault",
-        device_class=BinarySensorDeviceClass.PROBLEM,
-    ),
-)
 PARALLEL_UPDATES = 0
 
 
+@dataclass(frozen=True, kw_only=True)
+class CocoroBinarySensorDescription(BinarySensorEntityDescription):
+    """A binary sensor read from one key of the appliance state."""
+
+    exists_fn: Callable[[Device], bool] = lambda device: True
+
+
+def _has_humidifier(device: Device) -> bool:
+    return device.has_humidifier
+
+
+AIR_BINARY_SENSORS = (
+    CocoroBinarySensorDescription(
+        key="water_tank",
+        device_class=BinarySensorDeviceClass.MOISTURE,
+        exists_fn=_has_humidifier,
+    ),
+    CocoroBinarySensorDescription(key="humidifying", exists_fn=_has_humidifier),
+    CocoroBinarySensorDescription(
+        key="water_empty",
+        device_class=BinarySensorDeviceClass.PROBLEM,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        exists_fn=_has_humidifier,
+    ),
+    CocoroBinarySensorDescription(key="plasma_enabled"),
+    CocoroBinarySensorDescription(
+        key="child_lock",
+        exists_fn=lambda device: bool(
+            device.spec.get("hasChildLock") or device.spec.get("hasPetMode")
+        ),
+    ),
+    CocoroBinarySensorDescription(
+        key="light_sensor_bright",
+        exists_fn=lambda device: bool(device.spec.get("hasLightSensor")),
+    ),
+    CocoroBinarySensorDescription(
+        key="care_error",
+        device_class=BinarySensorDeviceClass.PROBLEM,
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+    CocoroBinarySensorDescription(
+        key="unit_date_error",
+        device_class=BinarySensorDeviceClass.PROBLEM,
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+    CocoroBinarySensorDescription(
+        key="unit_out_error",
+        device_class=BinarySensorDeviceClass.PROBLEM,
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+)
+WASH_BINARY_SENSORS = (
+    CocoroBinarySensorDescription(
+        key="running", device_class=BinarySensorDeviceClass.RUNNING
+    ),
+    CocoroBinarySensorDescription(key="reserved"),
+    CocoroBinarySensorDescription(
+        key="fault", device_class=BinarySensorDeviceClass.PROBLEM
+    ),
+)
+
+
 async def async_setup_entry(
-    hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
+    hass: HomeAssistant,
+    entry: CocoroConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Use the binary_sensor platform for boolean states."""
-    entities = []
-    for coordinator in hass.data[DOMAIN][entry.entry_id].coordinators:
-        descriptions = (
-            AIR_BINARY_SENSORS
-            if coordinator.device.service == Service.AIR
-            else WASH_BINARY_SENSORS
-        )
-        entities.extend(
+    """Set up the binary sensors of every appliance, present and future."""
+
+    def binary_sensors(
+        coordinator: CocoroCoordinator,
+        descriptions: Iterable[CocoroBinarySensorDescription],
+    ) -> list[CocoroBinarySensor]:
+        return [
             CocoroBinarySensor(coordinator, description)
             for description in descriptions
-            if description.key != "water_tank"
-            or coordinator.device.spec.get("hasHumidFunc")
+            if description.exists_fn(coordinator.device)
+        ]
+
+    def air(coordinator: CocoroAirCoordinator) -> list[CocoroBinarySensor]:
+        async_add_supply_entities(
+            entry,
+            coordinator,
+            async_add_entities,
+            lambda name: [SupplyCareBinarySensor(coordinator, name)],
         )
-    async_add_entities(entities)
-    await async_setup_air_entry(hass, entry, async_add_entities)
+        return binary_sensors(coordinator, AIR_BINARY_SENSORS)
+
+    def wash(coordinator: CocoroWashCoordinator) -> list[CocoroBinarySensor]:
+        return binary_sensors(coordinator, WASH_BINARY_SENSORS)
+
+    async_add_appliance_entities(entry, async_add_entities, air=air, wash=wash)
 
 
-class CocoroBinarySensor(CocoroEntity, BinarySensorEntity):
-    """A boolean property; absent values stay unknown."""
+class CocoroBinarySensor(CocoroEntity[CocoroCoordinator], BinarySensorEntity):
+    """A flag from the appliance state; unknown while the appliance omits it."""
+
+    entity_description: CocoroBinarySensorDescription
 
     def __init__(
-        self, coordinator: CocoroCoordinator, description: BinarySensorEntityDescription
+        self,
+        coordinator: CocoroCoordinator,
+        description: CocoroBinarySensorDescription,
     ) -> None:
         super().__init__(coordinator, description.key)
         self.entity_description = description
 
     @property
     def is_on(self) -> bool | None:
-        return (self.coordinator.data or {}).get(self.entity_description.key)
+        return self.state_data.get(self.entity_description.key)
 
 
-async def async_setup_air_entry(hass, entry, async_add_entities):
-    entities = []
-    for c in coordinators(hass, entry):
-        keys = ["plasma_enabled", "care_error", "unit_date_error", "unit_out_error"]
-        if c.spec.get("hasHumidFunc"):
-            keys.extend(["humidifying", "water_empty"])
-        if c.spec.get("hasChildLock") or c.spec.get("hasPetMode"):
-            keys.append("child_lock")
-        if c.spec.get("hasLightSensor"):
-            keys.append("light_sensor_bright")
-        entities.extend(CocoroAirBinarySensor(c, key) for key in keys)
-        seen = set()
+class SupplyCareBinarySensor(CocoroEntity[CocoroAirCoordinator], BinarySensorEntity):
+    """Whether a filter or other consumable is due for care."""
 
-        def add_supplies(coordinator=c, registered=seen):
-            new = []
-            for name in (coordinator.data or {}).get("supplies", {}):
-                if name not in registered:
-                    registered.add(name)
-                    new.append(CocoroAirBinarySensor(coordinator, "care_" + name))
-            if new:
-                async_add_entities(new)
+    _attr_device_class = BinarySensorDeviceClass.PROBLEM
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
 
-        add_supplies()
-        entry.async_on_unload(c.async_add_listener(add_supplies))
-    async_add_entities(entities)
-
-
-class CocoroAirBinarySensor(CocoroAirEntity, BinarySensorEntity):
-    def __init__(self, coordinator, key):
-        super().__init__(coordinator, key)
-        if key.startswith("care_") or key in (
-            "water_empty",
-            "unit_date_error",
-            "unit_out_error",
-        ):
-            self._attr_device_class = BinarySensorDeviceClass.PROBLEM
-            self._attr_entity_category = EntityCategory.DIAGNOSTIC
+    def __init__(self, coordinator: CocoroAirCoordinator, name: str) -> None:
+        super().__init__(coordinator, f"care_{name}")
+        self._name = name
 
     @property
-    def is_on(self):
-        if self._key.startswith("care_") and self._key != "care_error":
-            return (
-                (self.coordinator.data or {})
-                .get("supplies", {})
-                .get(self._key[5:], {})
-                .get("needs_cleaning")
-            )
-        return (self.coordinator.data or {}).get(self._key)
+    def is_on(self) -> bool | None:
+        supply = self.state_data.get("supplies", {}).get(self._name, {})
+        return supply.get("needs_cleaning")

@@ -1,7 +1,10 @@
-"""Sensor entities for AIR and WASH appliances."""
+"""Sensors for air cleaners and washers."""
 
 from __future__ import annotations
 
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 from homeassistant.components.sensor import (
@@ -10,283 +13,236 @@ from homeassistant.components.sensor import (
     SensorEntityDescription,
     SensorStateClass,
 )
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import (
     PERCENTAGE,
     EntityCategory,
+    UnitOfDensity,
     UnitOfTemperature,
     UnitOfTime,
 )
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import entity_registry as er
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.util import dt as dt_util
 
-from .const import DOMAIN, Service
-from .coordinator import CocoroCoordinator
-from .entity import CocoroAirEntity, CocoroEntity, coordinators
+from .api import Device
+from .cloud import supply_has_life
+from .coordinator import (
+    CocoroAirCoordinator,
+    CocoroConfigEntry,
+    CocoroCoordinator,
+    CocoroWashCoordinator,
+)
+from .entity import (
+    CocoroEntity,
+    async_add_appliance_entities,
+    async_add_supply_entities,
+)
 from .wash import STATE_OPTIONS
 
-AIR_SENSORS = (
-    SensorEntityDescription(
-        key="temperature",
-        translation_key="temperature",
-        device_class=SensorDeviceClass.TEMPERATURE,
-        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
-        state_class=SensorStateClass.MEASUREMENT,
-    ),
-    SensorEntityDescription(
-        key="humidity",
-        translation_key="humidity",
-        device_class=SensorDeviceClass.HUMIDITY,
-        native_unit_of_measurement=PERCENTAGE,
-        state_class=SensorStateClass.MEASUREMENT,
-    ),
-    SensorEntityDescription(
-        key="pm25",
-        translation_key="pm25",
-        device_class=SensorDeviceClass.PM25,
-        native_unit_of_measurement="µg/m³",
-        state_class=SensorStateClass.MEASUREMENT,
-    ),
-    SensorEntityDescription(
-        key="cleaned_air_volume",
-        translation_key="cleaned_air_volume",
-        icon="mdi:air-purifier",
-        state_class=SensorStateClass.MEASUREMENT,
-    ),
-    SensorEntityDescription(
-        key="odor_level",
-        translation_key="odor_level",
-        icon="mdi:scent",
-        state_class=SensorStateClass.MEASUREMENT,
-    ),
-    SensorEntityDescription(
-        key="dust_level",
-        translation_key="dust_level",
-        icon="mdi:blur",
-        state_class=SensorStateClass.MEASUREMENT,
-    ),
-    SensorEntityDescription(
-        key="cleanliness_level",
-        translation_key="cleanliness_level",
-        icon="mdi:air-filter",
-        state_class=SensorStateClass.MEASUREMENT,
-    ),
-)
-WASH_SENSORS = (
-    SensorEntityDescription(
-        key="operation_state",
-        translation_key="operation_state",
-        device_class=SensorDeviceClass.ENUM,
-        options=STATE_OPTIONS,
-        icon="mdi:washing-machine",
-    ),
-    SensorEntityDescription(
-        key="remaining_time",
-        translation_key="remaining_time",
-        device_class=SensorDeviceClass.DURATION,
-        native_unit_of_measurement=UnitOfTime.MINUTES,
-        state_class=SensorStateClass.MEASUREMENT,
-        icon="mdi:timer-outline",
-    ),
-)
 PARALLEL_UPDATES = 0
 
 
+@dataclass(frozen=True, kw_only=True)
+class CocoroSensorDescription(SensorEntityDescription):
+    """A sensor read from one key of the appliance state."""
+
+    state_key: str | None = None
+    exists_fn: Callable[[Device], bool] = lambda device: True
+    # Explains a missing reading: low, high, measuring, unsupported or unknown.
+    has_measurement_status: bool = False
+
+
+def _has_forecast(device: Device) -> bool:
+    return bool(device.zip_code)
+
+
+AIR_SENSORS = (
+    CocoroSensorDescription(
+        key="temperature",
+        device_class=SensorDeviceClass.TEMPERATURE,
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        state_class=SensorStateClass.MEASUREMENT,
+        has_measurement_status=True,
+    ),
+    CocoroSensorDescription(
+        key="humidity",
+        device_class=SensorDeviceClass.HUMIDITY,
+        native_unit_of_measurement=PERCENTAGE,
+        state_class=SensorStateClass.MEASUREMENT,
+        has_measurement_status=True,
+    ),
+    CocoroSensorDescription(
+        key="pm25",
+        device_class=SensorDeviceClass.PM25,
+        native_unit_of_measurement=UnitOfDensity.MICROGRAMS_PER_CUBIC_METER,
+        state_class=SensorStateClass.MEASUREMENT,
+        exists_fn=lambda device: device.has_pm25,
+        has_measurement_status=True,
+    ),
+    CocoroSensorDescription(
+        key="cleaned_air_volume", state_class=SensorStateClass.MEASUREMENT
+    ),
+    CocoroSensorDescription(key="odor_level", state_class=SensorStateClass.MEASUREMENT),
+    CocoroSensorDescription(
+        key="dust_level",
+        state_class=SensorStateClass.MEASUREMENT,
+        exists_fn=lambda device: device.has_dust,
+    ),
+    CocoroSensorDescription(
+        key="cleanliness_level", state_class=SensorStateClass.MEASUREMENT
+    ),
+    CocoroSensorDescription(key="operating_status", state_key="current_mode"),
+    CocoroSensorDescription(
+        key="brightness",
+        exists_fn=lambda device: bool(device.spec.get("hasLightSensor")),
+    ),
+    CocoroSensorDescription(
+        key="cost_today",
+        device_class=SensorDeviceClass.MONETARY,
+        native_unit_of_measurement="JPY",
+    ),
+    CocoroSensorDescription(
+        key="cost_month",
+        device_class=SensorDeviceClass.MONETARY,
+        native_unit_of_measurement="JPY",
+    ),
+    CocoroSensorDescription(
+        key="electricity_rate",
+        native_unit_of_measurement="JPY/kWh",
+        state_class=SensorStateClass.MEASUREMENT,
+    ),
+    CocoroSensorDescription(
+        key="outdoor_temperature",
+        device_class=SensorDeviceClass.TEMPERATURE,
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        state_class=SensorStateClass.MEASUREMENT,
+        exists_fn=_has_forecast,
+    ),
+    CocoroSensorDescription(
+        key="outdoor_humidity",
+        device_class=SensorDeviceClass.HUMIDITY,
+        native_unit_of_measurement=PERCENTAGE,
+        state_class=SensorStateClass.MEASUREMENT,
+        exists_fn=_has_forecast,
+    ),
+    CocoroSensorDescription(key="pollen", exists_fn=_has_forecast),
+    CocoroSensorDescription(key="pm25_forecast", exists_fn=_has_forecast),
+    CocoroSensorDescription(key="yellow_sand", exists_fn=_has_forecast),
+    CocoroSensorDescription(key="laundry", exists_fn=_has_forecast),
+    CocoroSensorDescription(key="weather_code", exists_fn=_has_forecast),
+)
+WASH_SENSORS = (
+    CocoroSensorDescription(
+        key="operation_state",
+        device_class=SensorDeviceClass.ENUM,
+        options=STATE_OPTIONS,
+    ),
+    CocoroSensorDescription(
+        key="remaining_time",
+        device_class=SensorDeviceClass.DURATION,
+        native_unit_of_measurement=UnitOfTime.MINUTES,
+        state_class=SensorStateClass.MEASUREMENT,
+    ),
+)
+
+
 async def async_setup_entry(
-    hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
+    hass: HomeAssistant,
+    entry: CocoroConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Create appropriate sensors for each selected appliance."""
-    entities = []
-    registry = er.async_get(hass)
-    for coordinator in hass.data[DOMAIN][entry.entry_id].coordinators:
-        descriptions = (
-            AIR_SENSORS if coordinator.device.service == Service.AIR else WASH_SENSORS
-        )
-        entities.extend(
+    """Set up the sensors of every appliance, present and future."""
+
+    def sensors(
+        coordinator: CocoroCoordinator,
+        descriptions: Iterable[CocoroSensorDescription],
+    ) -> list[CocoroSensor]:
+        return [
             CocoroSensor(coordinator, description)
             for description in descriptions
-            if not (description.key == "pm25" and not coordinator.device.has_pm25)
-            and not (
-                description.key == "dust_level" and not coordinator.device.has_dust
-            )
-        )
-        if coordinator.device.service == Service.AIR and registry.async_get_entity_id(
-            "sensor", DOMAIN, f"{coordinator.device.device_id}_water_tank"
-        ):
-            # Older versions registered a BinarySensorEntity on the sensor platform.
-            # Retain that entity ID as a compatibility alias for existing automations.
-            entities.append(
-                LegacyWaterTankSensor(
-                    coordinator,
-                    SensorEntityDescription(
-                        key="water_tank", translation_key="water_tank", icon="mdi:water"
-                    ),
-                )
-            )
-    async_add_entities(entities)
-    await async_setup_air_entry(hass, entry, async_add_entities)
+            if description.exists_fn(coordinator.device)
+        ]
+
+    def air(coordinator: CocoroAirCoordinator) -> list[CocoroSensor]:
+        def supply(name: str) -> list[SensorEntity]:
+            entities: list[SensorEntity] = [SupplyLastCleanedSensor(coordinator, name)]
+            if supply_has_life(name, coordinator.spec):
+                entities.append(SupplyRemainingSensor(coordinator, name))
+            return entities
+
+        async_add_supply_entities(entry, coordinator, async_add_entities, supply)
+        return sensors(coordinator, AIR_SENSORS)
+
+    def wash(coordinator: CocoroWashCoordinator) -> list[CocoroSensor]:
+        return sensors(coordinator, WASH_SENSORS)
+
+    async_add_appliance_entities(entry, async_add_entities, air=air, wash=wash)
 
 
-class CocoroSensor(CocoroEntity, SensorEntity):
-    """An entity updated by the appliance coordinator."""
+class CocoroSensor(CocoroEntity[CocoroCoordinator], SensorEntity):
+    """A reading from the appliance state."""
+
+    entity_description: CocoroSensorDescription
 
     def __init__(
-        self, coordinator: CocoroCoordinator, description: SensorEntityDescription
+        self, coordinator: CocoroCoordinator, description: CocoroSensorDescription
     ) -> None:
         super().__init__(coordinator, description.key)
         self.entity_description = description
 
     @property
     def native_value(self) -> Any:
-        return (self.coordinator.data or {}).get(self.entity_description.key)
+        description = self.entity_description
+        return self.state_data.get(description.state_key or description.key)
 
     @property
-    def extra_state_attributes(self):
-        key = self.entity_description.key
-        if key in ("temperature", "humidity", "pm25"):
-            return {
-                "measurement_status": (self.coordinator.data or {}).get(key + "_status")
-            }
-        return None
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        if not self.entity_description.has_measurement_status:
+            return None
+        key = f"{self.entity_description.key}_status"
+        return {"measurement_status": self.state_data.get(key)}
 
 
-class LegacyWaterTankSensor(CocoroSensor):
-    """Keep old sensor.water_tank states while offering a proper binary sensor."""
+class SupplySensor(CocoroEntity[CocoroAirCoordinator], SensorEntity):
+    """Something the cloud tracks about a filter or other consumable."""
 
-    @property
-    def native_value(self) -> str | None:
-        value = (self.coordinator.data or {}).get("water_tank")
-        return None if value is None else "on" if value else "off"
-
-
-DESCRIPTIONS = {
-    "temperature": (SensorDeviceClass.TEMPERATURE, UnitOfTemperature.CELSIUS),
-    "humidity": (SensorDeviceClass.HUMIDITY, "%"),
-    "pm25": (SensorDeviceClass.PM25, "µg/m³"),
-    "dust_level": (None, None),
-    "odor_level": (None, None),
-    "air_quality": (None, None),
-    "brightness": (None, None),
-    "operating_status": (None, None),
-    "cost_today": (SensorDeviceClass.MONETARY, "JPY"),
-    "cost_month": (SensorDeviceClass.MONETARY, "JPY"),
-    "electricity_rate": (None, "JPY/kWh"),
-    "outdoor_temperature": (SensorDeviceClass.TEMPERATURE, UnitOfTemperature.CELSIUS),
-    "outdoor_humidity": (SensorDeviceClass.HUMIDITY, "%"),
-    "pollen": (None, None),
-    "pm25_forecast": (None, None),
-    "yellow_sand": (None, None),
-    "laundry": (None, None),
-    "weather_code": (None, None),
-}
-
-
-async def async_setup_air_entry(hass, entry, async_add_entities):
-    entities = []
-    for c in coordinators(hass, entry):
-        keys = ["operating_status", "cost_today", "cost_month", "electricity_rate"]
-        if er.async_get(hass).async_get_entity_id(
-            "sensor", DOMAIN, f"{DOMAIN}_{c.device_id}_air_quality"
-        ):
-            keys.append("air_quality")
-        if c.device.zip_code:
-            keys.extend(
-                [
-                    "outdoor_temperature",
-                    "outdoor_humidity",
-                    "pollen",
-                    "pm25_forecast",
-                    "yellow_sand",
-                    "laundry",
-                    "weather_code",
-                ]
-            )
-        if c.spec.get("hasLightSensor"):
-            keys.append("brightness")
-        entities.extend(CocoroAirSensor(c, key) for key in keys)
-        seen = set()
-
-        def add_supplies(coordinator=c, registered=seen):
-            new = []
-            for name, supply in (coordinator.data or {}).get("supplies", {}).items():
-                fields = ["last_cleaned"]
-                if supply.get("remaining") is not None:
-                    fields.append("remaining")
-                for field in fields:
-                    key = (name, field)
-                    if key not in registered:
-                        registered.add(key)
-                        new.append(CocoroAirSupplySensor(coordinator, name, field))
-            if new:
-                async_add_entities(new)
-
-        add_supplies()
-        entry.async_on_unload(c.async_add_listener(add_supplies))
-    async_add_entities(entities)
-
-
-class CocoroAirSensor(CocoroAirEntity, SensorEntity):
-    def __init__(self, coordinator, key):
-        # Names/unique IDs for Temperature and Humidity exactly match version 1.1.
-        super().__init__(coordinator, key)
-        self._attr_device_class, self._attr_native_unit_of_measurement = DESCRIPTIONS[
-            key
-        ]
-        if self._attr_native_unit_of_measurement and key not in (
-            "cost_today",
-            "cost_month",
-        ):
-            self._attr_state_class = SensorStateClass.MEASUREMENT
-
-    @property
-    def native_value(self):
-        key = "current_mode" if self._key == "operating_status" else self._key
-        return (self.coordinator.data or {}).get(key)
-
-    @property
-    def extra_state_attributes(self):
-        if self._key in ("temperature", "humidity", "pm25"):
-            return {
-                "measurement_status": (self.coordinator.data or {}).get(
-                    self._key + "_status"
-                )
-            }
-        return None
-
-
-class CocoroAirSupplySensor(CocoroAirEntity, SensorEntity):
     _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _field: str
 
-    def __init__(self, coordinator, name, field):
-        super().__init__(coordinator, name + "_" + field)
-        self._supply_name = name
-        self._field = field
-        if field == "remaining":
-            self._attr_native_unit_of_measurement = "%"
-        else:
-            self._attr_device_class = SensorDeviceClass.TIMESTAMP
+    def __init__(self, coordinator: CocoroAirCoordinator, name: str) -> None:
+        super().__init__(coordinator, f"{name}_{self._field}")
+        self._name = name
 
     @property
-    def native_value(self):
-        value = (
-            (self.coordinator.data or {})
-            .get("supplies", {})
-            .get(self._supply_name, {})
-            .get(self._field)
-        )
-        if self._field == "last_cleaned" and value:
-            from homeassistant.util.dt import parse_datetime
-
-            return parse_datetime(value)
-        return value
+    def supply(self) -> dict[str, Any]:
+        return self.state_data.get("supplies", {}).get(self._name, {})
 
     @property
-    def extra_state_attributes(self):
-        data = (
-            (self.coordinator.data or {}).get("supplies", {}).get(self._supply_name, {})
-        )
+    def extra_state_attributes(self) -> dict[str, Any]:
         return {
-            "part_model": data.get("model"),
-            "cleaning_interval_hours": data.get("cleaning_interval_hours"),
+            "part_model": self.supply.get("model"),
+            "cleaning_interval_hours": self.supply.get("cleaning_interval_hours"),
         }
+
+
+class SupplyRemainingSensor(SupplySensor):
+    """Remaining life, from the appliance's own usage counters."""
+
+    _attr_native_unit_of_measurement = PERCENTAGE
+    _field = "remaining"
+
+    @property
+    def native_value(self) -> int | None:
+        return self.supply.get("remaining")
+
+
+class SupplyLastCleanedSensor(SupplySensor):
+    """When care was last recorded in the cloud."""
+
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+    _field = "last_cleaned"
+
+    @property
+    def native_value(self) -> datetime | None:
+        value = self.supply.get("last_cleaned")
+        return dt_util.parse_datetime(value) if value else None

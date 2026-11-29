@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from typing import Any
 
@@ -31,30 +31,32 @@ class CocoroResponseError(CocoroError):
 
 @dataclass(frozen=True)
 class Device:
-    """Appliance capabilities and location needed by device and weather features."""
+    """An appliance registered with the account, as its service describes it."""
 
     service: Service
     device_id: str
     model_name: str
     name: str
     place: str = ""
-    has_humidifier: bool = False
-    has_pm25: bool = True
-    has_dust: bool = True
-    spec: dict[str, Any] = field(default_factory=dict)
     zip_code: str = ""
+    firmware_version: str = ""
+    spec: dict[str, Any] = field(default_factory=dict)
 
     @property
-    def key(self) -> str:
-        """Stable selection key across services."""
-        return f"{self.service}:{self.device_id}"
+    def has_pm25(self) -> bool:
+        return bool(self.spec.get("hasPM25Sensor"))
 
-    def as_dict(self) -> dict[str, Any]:
-        return asdict(self)
+    @property
+    def has_dust(self) -> bool:
+        return bool(self.spec.get("hasDustSensor"))
 
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> Device:
-        return cls(**{**data, "service": Service(data["service"])})
+    @property
+    def has_humidifier(self) -> bool:
+        return bool(self.spec.get("hasHumidFunc"))
+
+    @property
+    def can_control_humidifier(self) -> bool:
+        return self.has_humidifier and not self.spec.get("cannotControlHumid")
 
 
 class _LoginForm(HTMLParser):
@@ -77,10 +79,11 @@ def _state(response: httpx.Response) -> str:
 
 
 class CocoroClient:
-    """A service session with a caller-owned, isolated HTTP client.
+    """One service's session, on an HTTP client with its own cookie jar.
 
-    Never closes the caller's client or logs credentials, tokens, redirect
-    queries, or response bodies. AIR and WASH have separate OAuth callbacks.
+    AIR and WASH complete separate OAuth callbacks, so each needs a client of
+    its own. Credentials, tokens, redirect queries and response bodies are
+    never logged.
     """
 
     def __init__(
@@ -216,48 +219,37 @@ class CocoroClient:
                 raise CocoroError("Cannot reach COCORO service") from None
 
     async def async_get_devices(self) -> list[Device]:
-        """Discover only air cleaners and washers from their own services."""
+        """List this service's appliances among everything the account owns."""
         body = await self.async_request("devices/cocoro-home", "devices_cocorohome_003")
-        raw_devices = [
-            raw
+        device_ids = [
+            raw["device_id"]
             for raw in body["devices"]
             if raw["object_id"].lower() == OBJECT_IDS[self.service]
         ]
-        devices = []
-        air_infos = {}
-        if self.service == Service.AIR and raw_devices:
-            infos = await self.async_request("deviceinfos", "device_infos_003_010")
-            air_infos = {item["device_id"]: item for item in infos["devices"]}
-        for raw in raw_devices:
-            device_id = raw["device_id"]
-            if self.service == Service.AIR:
-                info = air_infos[device_id]
-            else:
-                info = await self.async_request(
+        if not device_ids:
+            return []
+        if self.service is Service.AIR:
+            body = await self.async_request("deviceinfos", "device_infos_003_010")
+            infos = {info["device_id"]: info for info in body["devices"]}
+        else:
+            infos = {
+                device_id: await self.async_request(
                     "deviceinfo", "deviceinfo_010", params={"device_id": device_id}
                 )
-            model = info["model_name"]
-            spec = info.get("spec") or {}
-            name = info.get("device_name") or f"COCORO {self.service.upper()} {model}"
-            place = info.get("place") or ""
-            devices.append(
-                Device(
-                    service=self.service,
-                    device_id=device_id,
-                    model_name=model,
-                    name=name,
-                    place=place,
-                    has_pm25=self.service == Service.AIR
-                    and spec.get("hasPM25Sensor", False),
-                    has_dust=self.service == Service.AIR
-                    and spec.get("hasDustSensor", False),
-                    spec=spec if self.service == Service.AIR else {},
-                    zip_code=info.get("zip_code") or "",
-                    has_humidifier=(
-                        self.service == Service.AIR
-                        and spec.get("hasHumidFunc", False)
-                        and not spec.get("cannotControlHumid", False)
-                    ),
-                )
+                for device_id in device_ids
+            }
+        return [
+            Device(
+                service=self.service,
+                device_id=device_id,
+                model_name=info["model_name"],
+                name=info.get("device_name")
+                or f"COCORO {self.service.upper()} {info['model_name']}",
+                place=info.get("place") or "",
+                zip_code=info.get("zip_code") or "",
+                firmware_version=info.get("firmware_version") or "",
+                spec=info.get("spec") or {},
             )
-        return devices
+            for device_id in device_ids
+            if (info := infos.get(device_id)) is not None
+        ]

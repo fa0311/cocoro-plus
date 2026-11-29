@@ -15,28 +15,38 @@ Entities and operating presets depend on the appliance's reported capabilities. 
 
 Washer monitoring includes washing, rinsing, spinning, drying, standby, completion, drying-time calculation, reservation and supported cleaning stages. Unknown operation codes and durations remain `unknown`. A physical pause does not reliably change the cloud state: on the tested ES-12X1, it continued reporting drying during a pause. No separate pause indicator or remote start/stop is exposed.
 
-Appliance state is polled every 30 seconds through a shared coordinator. AIR cloud metadata is refreshed every 15 minutes, or with the refresh button/read-cloud-information action. Commands use subsequently reported state without optimistic updates. Cloud delivery can take several seconds. Network/device failures make the affected appliance unavailable; failed optional AIR metadata requests leave appliance controls available. Authentication is renewed once on expiry; persistent authentication failures invoke Home Assistant reauthentication.
+Appliance state is polled every 30 seconds, with one coordinator per appliance. AIR cloud information is read every 15 minutes, or on demand with the refresh button or the `get_cloud_info` action. Commands are followed by a fresh read instead of an optimistic update; cloud delivery can take several seconds. A network or appliance failure makes that appliance unavailable; a failed read of optional AIR cloud information leaves its controls available. An expired session is renewed once; a persistent authentication failure starts Home Assistant's reauthentication.
 
 ## Installation and configuration
 
 Add this repository as an **Integration** in [HACS custom repositories](https://www.hacs.dev/docs/faq/custom_repositories/), install it, and restart Home Assistant. Alternatively, copy `custom_components/cocoro_air` into your configuration's `custom_components` directory.
 
-Home Assistant 2024.2 or newer is required. Compatibility was verified with 2024.2.4 and 2026.10.0. HTTP dependencies are provided by Home Assistant.
+Home Assistant 2026.10 or newer is required.
 
 1. Register appliances in the official [COCORO AIR](https://cocoroplusapp.jp.sharp/air) or [COCORO WASH](https://cocoroplusapp.jp.sharp/wash) application. Complete initial agreements or account verification there.
 2. Open **Settings → Devices & services → Add integration → COCORO AIR & WASH**.
 3. Enter your COCORO MEMBERS email and password.
-4. Select the discovered appliances. IDs, models and capabilities are detected automatically.
 
-Use **Configure** to rediscover appliances and change the selected set, including adding a washer to an existing AIR entry. At least one appliance must remain selected. Deselected appliances stop updating; their registry entries remain available for reuse. **Reconfigure** updates credentials while checking that the account owns the configured appliances.
+One entry stands for one account, and Home Assistant follows it:
 
-Existing single-device entries and hldh214's selected-device entries migrate automatically. Device/entity identities, including the prefixed entity IDs used by hldh214, are retained. Existing water-tank sensor and humidification-switch entities remain as compatibility aliases; new installations use the appropriate binary-sensor and humidifier platforms.
+- Every air cleaner and washer of the account is added. An appliance you do not want can be disabled on its device page.
+- The account is checked every 15 minutes. An appliance registered later appears by itself, named and placed in an area as the cloud describes it.
+- An appliance removed from the account is deleted from Home Assistant once three consecutive checks no longer list it, so that a brief cloud hiccup does not discard its entities. Until then it can also be deleted by hand from its device page.
 
-Credentials are stored in Home Assistant configuration entries. Sessions are shared across entries for the same account and service, with separate AIR and WASH cookie jars. Unloading the last owner closes the session. Integration logs exclude credentials, authentication URLs and raw responses.
+**Reconfigure** replaces the stored password. Credentials are stored in the config entry. Logs and diagnostics exclude credentials, device identifiers, authentication URLs and raw responses.
+
+### Upgrading from 1.x
+
+Entries are migrated on the first start; nothing has to be set up again.
+
+- Entries of the same account are merged into one, and the appliance selection is gone: appliances of the account that were not selected are now added.
+- Entity IDs, unique IDs and history are kept. Devices keep the name shown so far as their user-defined name; clear it on the device page to follow the name in the cloud.
+- Compatibility aliases from before 1.2 are removed: the water-tank sensor (use the binary sensor), the humidification switch (use the humidifier) and the air-quality sensor (use the cleanliness level).
+- Actions require `device_id`; it can no longer be omitted when there is only one appliance.
 
 ## Actions
 
-Actions are available in **Developer tools → Actions** under `cocoro_air`. Select the Home Assistant device; it may be omitted when exactly one appliance supporting that action is configured.
+Actions are available in **Developer tools → Actions** under `cocoro_air`. Each acts on the Home Assistant device selected as `device_id`.
 
 | Action | Purpose |
 | --- | --- |
@@ -72,8 +82,20 @@ The ES-12X1 can apply a download while returning status 400 with `xdt is invalid
 
 ## Verification and implementation
 
-Actual KI-SX70 monitoring, power, humidification, operating presets and AIR cloud reads were checked against the official application. ES-12X1 discovery, spinning/drying/washing state, remaining time, standby, course delivery and registered-course readback were checked with the real appliance. Numeric/ordinal boundaries and measurement flags were also checked against the official JavaScript and its UI using mock responses. KILS50 support from the original integration is retained.
+Actual KI-SX70 monitoring, power, humidification, operating presets and AIR cloud reads were checked against the official application. ES-12X1 discovery, spinning/drying/washing state, remaining time, standby, course delivery and registered-course readback were checked with the real appliance. Numeric/ordinal boundaries and measurement flags were also checked against the official JavaScript and its UI using mock responses.
 
-The history from fa0311, yuyuvn and hldh214 is merged. Authentication and discovery are asynchronous and shared; service-specific modules decode AIR's `k1/k2/k3` and WASH's ECHONET properties. Both use `https://cocoroplusapp.jp.sharp`, with separate `/v1/cocoro-air/` and `/v1/cocoro-wash/` endpoints and OAuth callbacks. Embedded response statuses are checked even when HTTP status is 200.
+Both services use `https://cocoroplusapp.jp.sharp`, with separate `/v1/cocoro-air/` and `/v1/cocoro-wash/` endpoints and OAuth callbacks, hence one session each. Embedded response statuses are checked even when the HTTP status is 200. `protocol.py`, `cloud.py` and the parsers in `air.py` and `wash.py` decode AIR's `k1/k2/k3` and WASH's ECHONET properties without depending on Home Assistant.
 
 Other compatible air cleaners and washers may work; unrelated appliance classes are excluded from discovery. The integration uses the official web application's undocumented cloud APIs, so vendor changes may require updates.
+
+## Development
+
+```sh
+uv sync
+uv run pytest
+uv run ruff check . && uv run ruff format --check .
+```
+
+The tests run the integration inside Home Assistant against a fake cloud (`tests/conftest.py`); they cover the config flow, discovery of added and removed appliances, the migration from 1.x, entity controls, actions and diagnostics.
+
+This project continues the work of [yuyuvn](https://github.com/yuyuvn/cocoro-air) and [hldh214](https://github.com/hldh214/cocoro-air).

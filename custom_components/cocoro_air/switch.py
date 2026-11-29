@@ -1,102 +1,118 @@
-"""Air-cleaner power control."""
+"""Switches for an air cleaner's power, cloud service and notifications."""
 
 from __future__ import annotations
 
-from homeassistant.components.switch import SwitchEntity
-from homeassistant.config_entries import ConfigEntry
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+from homeassistant.components.switch import SwitchEntity, SwitchEntityDescription
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import entity_registry as er
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import DOMAIN, Service
-from .coordinator import CocoroCoordinator
-from .entity import CocoroAirEntity, CocoroEntity, coordinators
+from .api import Device
+from .coordinator import CocoroAirCoordinator, CocoroConfigEntry
+from .entity import CocoroEntity, async_add_appliance_entities
 
 PARALLEL_UPDATES = 1
 
 
+@dataclass(frozen=True, kw_only=True)
+class CocoroSwitchDescription(SwitchEntityDescription):
+    """A switch for an appliance setting or a cloud notification."""
+
+    exists_fn: Callable[[Device], bool] = lambda device: True
+
+
+CONTROL_SWITCHES = (
+    CocoroSwitchDescription(key="power"),
+    CocoroSwitchDescription(
+        key="cloud",
+        entity_category=EntityCategory.CONFIG,
+        exists_fn=lambda device: bool(device.spec.get("hasCloudService")),
+    ),
+)
+# Keys are "notify_" followed by the preference's name in the cloud.
+NOTIFICATION_SWITCHES = (
+    CocoroSwitchDescription(
+        key="notify_air_cleaner", entity_category=EntityCategory.CONFIG
+    ),
+    CocoroSwitchDescription(
+        key="notify_temperature", entity_category=EntityCategory.CONFIG
+    ),
+    CocoroSwitchDescription(
+        key="notify_human",
+        entity_category=EntityCategory.CONFIG,
+        exists_fn=lambda device: bool(device.spec.get("hasHumanSensor")),
+    ),
+)
+_STATE_KEYS = {"power": "power", "cloud": "cloud_enabled"}
+
+
 async def async_setup_entry(
-    hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
+    hass: HomeAssistant,
+    entry: CocoroConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    async_add_entities(
-        CocoroAirPower(coordinator)
-        for coordinator in hass.data[DOMAIN][entry.entry_id].coordinators
-        if coordinator.device.service == Service.AIR
-    )
-    await async_setup_air_entry(hass, entry, async_add_entities)
+    """Set up the switches of every air cleaner, present and future."""
+
+    def air(coordinator: CocoroAirCoordinator) -> list[SwitchEntity]:
+        return [
+            entity_class(coordinator, description)
+            for entity_class, descriptions in (
+                (ControlSwitch, CONTROL_SWITCHES),
+                (NotificationSwitch, NOTIFICATION_SWITCHES),
+            )
+            for description in descriptions
+            if description.exists_fn(coordinator.device)
+        ]
+
+    async_add_appliance_entities(entry, async_add_entities, air=air)
 
 
-class CocoroAirPower(CocoroEntity, SwitchEntity):
-    """Switch the complete air cleaner on/off independently of humidification."""
+class CocoroSwitch(CocoroEntity[CocoroAirCoordinator], SwitchEntity):
+    """Shared plumbing: both kinds of switch only differ in how they are set."""
 
-    _attr_translation_key = "power"
-    _attr_icon = "mdi:air-purifier"
+    entity_description: CocoroSwitchDescription
 
-    def __init__(self, coordinator: CocoroCoordinator) -> None:
-        super().__init__(coordinator, "power")
+    def __init__(
+        self, coordinator: CocoroAirCoordinator, description: CocoroSwitchDescription
+    ) -> None:
+        super().__init__(coordinator, description.key)
+        self.entity_description = description
+
+    async def _async_set(self, enabled: bool) -> None:
+        raise NotImplementedError
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        await self._async_set(True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        await self._async_set(False)
+
+
+class ControlSwitch(CocoroSwitch):
+    """A setting of the appliance itself."""
 
     @property
     def is_on(self) -> bool | None:
-        return (self.coordinator.data or {}).get("power")
+        return self.state_data.get(_STATE_KEYS[self.entity_description.key])
 
-    async def _async_set_power(self, enabled: bool) -> None:
-        await self.coordinator.async_control("power", enabled)
-
-    async def async_turn_on(self, **kwargs) -> None:
-        await self._async_set_power(True)
-
-    async def async_turn_off(self, **kwargs) -> None:
-        await self._async_set_power(False)
+    async def _async_set(self, enabled: bool) -> None:
+        await self.coordinator.async_control(self.entity_description.key, enabled)
 
 
-async def async_setup_air_entry(hass, entry, async_add_entities):
-    entities = []
-    for c in coordinators(hass, entry):
-        if (
-            c.spec.get("hasHumidFunc")
-            and not c.spec.get("cannotControlHumid")
-            and er.async_get(hass).async_get_entity_id(
-                "switch", DOMAIN, f"{DOMAIN}_{c.device_id}_humidification"
-            )
-        ):
-            entities.append(CocoroAirSwitch(c, "humidification"))
-        if c.spec.get("hasCloudService"):
-            entities.append(CocoroAirSwitch(c, "cloud"))
-        for key in ("air_cleaner", "temperature"):
-            entities.append(CocoroAirSwitch(c, "notify_" + key))
-        if c.spec.get("hasHumanSensor"):
-            entities.append(CocoroAirSwitch(c, "notify_human"))
-    async_add_entities(entities)
-
-
-class CocoroAirSwitch(CocoroAirEntity, SwitchEntity):
-    def __init__(self, coordinator, key):
-        super().__init__(coordinator, key)
-        if key != "humidification":
-            self._attr_entity_category = EntityCategory.CONFIG
+class NotificationSwitch(CocoroSwitch):
+    """Whether Sharp's cloud sends a kind of notification."""
 
     @property
-    def is_on(self):
-        if self._key.startswith("notify_"):
-            return ((self.coordinator.data or {}).get("notifications") or {}).get(
-                self._key[7:]
-            )
-        return (self.coordinator.data or {}).get(
-            {"cloud": "cloud_enabled", "humidification": "humidification_enabled"}[
-                self._key
-            ]
-        )
+    def _preference(self) -> str:
+        return self.entity_description.key.removeprefix("notify_")
 
-    async def _set(self, enabled):
-        c = self.coordinator
-        if self._key.startswith("notify_"):
-            await c.async_set_notifications({self._key[7:]: enabled})
-        else:
-            await c.async_control(self._key, enabled)
+    @property
+    def is_on(self) -> bool | None:
+        return (self.state_data.get("notifications") or {}).get(self._preference)
 
-    async def async_turn_on(self, **kwargs):
-        await self._set(True)
-
-    async def async_turn_off(self, **kwargs):
-        await self._set(False)
+    async def _async_set(self, enabled: bool) -> None:
+        await self.coordinator.async_set_notifications({self._preference: enabled})

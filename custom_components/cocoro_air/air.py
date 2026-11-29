@@ -66,20 +66,25 @@ def parse_air_data(data: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 class AirDevice:
-    """An air cleaner backed by an AIR session."""
+    """An air cleaner reached through the AIR session."""
 
-    def __init__(self, session: CocoroClient, device: Device) -> None:
-        self.session = session
+    def __init__(self, client: CocoroClient, device: Device) -> None:
+        self.client = client
         self.device = device
-        self.metadata = {
-            "device_id": device.device_id,
-            "model_name": device.model_name,
-            "zip_code": device.zip_code,
-            "spec": device.spec,
-        }
+
+    async def _request(self, method: str, path: str, **kwargs: Any) -> dict[str, Any]:
+        return await self.client.async_request(path, None, method=method, **kwargs)
+
+    async def _post(self, path: str, properties: list[dict]) -> dict[str, Any]:
+        return await self._request(
+            "POST",
+            path,
+            json={"deviceToken": self.device.device_id, "properties": properties},
+        )
 
     async def async_update(self) -> dict[str, Any]:
-        body = await self.session.async_request(
+        """Read the current state, decoded for entities."""
+        body = await self.client.async_request(
             "sensors-conceal/air-cleaner",
             "sensors_aircleaner_021",
             params={
@@ -89,136 +94,100 @@ class AirDevice:
                 "epc": "0x80+0x86",
             },
         )
-        data = body["data"]
-        legacy = parse_air_data(data)
-        parsed = parse_status(body, self.device.spec)
-        legacy_keys = (
-            "humidity_mode",
-            "water_tank",
-            "cleaned_air_volume",
-            "cleanliness_level",
-        )
-        return {**parsed, **{key: legacy[key] for key in legacy_keys}}
+        raw = parse_air_data(body["data"])
+        return {
+            **parse_status(body, self.device.spec),
+            # These four keep the decoding their entities have always used.
+            **{
+                key: raw[key]
+                for key in (
+                    "humidity_mode",
+                    "water_tank",
+                    "cleaned_air_volume",
+                    "cleanliness_level",
+                )
+            },
+        }
 
-    async def async_set_humidity_mode(self, enabled: bool) -> None:
-        await self.control(
-            self.metadata,
-            [{"opc": "k3", "odt": {"s5": "00", "s7": "FF" if enabled else "00"}}],
-        )
-
-    async def async_set_power(self, enabled: bool) -> None:
-        await self.control(
-            self.metadata,
-            [
-                {"epc": "0x80", "edt": "0x30" if enabled else "0x31"},
-                {"opc": "k3", "odt": {"s6": "FF" if enabled else "00"}},
-            ],
-        )
-
-    async def request(self, method, path, **kwargs):
-        return await self.session.async_request(path, None, method=method, **kwargs)
-
-    async def get_notifications(self, device_id):
-        return await self.request(
-            "GET", "notify_setting/air-cleaner", params={"device_id": device_id}
-        )
-
-    async def set_notifications(self, device_id, data):
-        return await self.request(
-            "POST",
-            "notify_setting/air-cleaner",
-            json={"bff_device_id": device_id, "data": data},
-        )
-
-    async def read_properties(self, device_id, path, properties):
-        return await self.request(
-            "POST", path, json={"deviceToken": device_id, "properties": properties}
-        )
-
-    async def control(self, device, commands):
-        additional_request = int(device.get("spec", {}).get("seriiesCode", 0)) >= 6
-        return await self.request(
+    async def async_control(self, commands: list[dict]) -> dict[str, Any]:
+        """Send appliance commands built by ``protocol.build_command``."""
+        return await self._request(
             "POST",
             "sync/air-cleaner",
             json={
-                "deviceToken": device["device_id"],
-                "model_name": device.get("model_name", ""),
-                "additional_request": additional_request,
+                "deviceToken": self.device.device_id,
+                "model_name": self.device.model_name,
+                "additional_request": int(self.device.spec.get("seriiesCode", 0)) >= 6,
                 "event_key": "echonet_control",
                 "data": commands,
             },
         )
 
-    async def control_properties(self, device_id, properties):
-        return await self.read_properties(
-            device_id, "devices/control/air-cleaner", properties
+    async def async_get_notifications(self) -> dict[str, Any]:
+        return await self._request(
+            "GET",
+            "notify_setting/air-cleaner",
+            params={"device_id": self.device.device_id},
         )
 
-    async def get_supplies(self, device_id):
-        return await self.read_properties(
-            device_id, "contents/supplies", [{"apg": "0x02", "apc": ["0x10"]}]
+    async def async_set_notifications(self, data: dict[str, Any]) -> dict[str, Any]:
+        return await self._request(
+            "POST",
+            "notify_setting/air-cleaner",
+            json={"bff_device_id": self.device.device_id, "data": data},
         )
 
-    async def get_pets(self, device_id):
-        return await self.read_properties(
-            device_id, "contents/pets", [{"apg": "0x01", "apc": ["0x00"]}]
+    async def async_get_supplies(self) -> dict[str, Any]:
+        return await self._post("contents/supplies", [{"apg": "0x02", "apc": ["0x10"]}])
+
+    async def async_set_supplies(self, properties: list[dict]) -> dict[str, Any]:
+        return await self._post("contents/control/supplies", properties)
+
+    async def async_get_pets(self) -> dict[str, Any]:
+        return await self._post("contents/pets", [{"apg": "0x01", "apc": ["0x00"]}])
+
+    async def async_set_pet(self, properties: list[dict]) -> dict[str, Any]:
+        return await self._post("contents/control/pets", properties)
+
+    async def async_delete_pet(self, pet_id: str) -> dict[str, Any]:
+        return await self._request(
+            "DELETE",
+            "contents/control/pets",
+            params={"device_id": self.device.device_id, "apc": "0x00", "adt": pet_id},
         )
 
-    async def get_tariff(self, device_id):
-        return await self.read_properties(
-            device_id, "latest/air-cleaner", [{"apg": "0x01", "apc": ["0x50"]}]
+    async def async_get_tariff(self) -> dict[str, Any]:
+        return await self._post(
+            "latest/air-cleaner", [{"apg": "0x01", "apc": ["0x50"]}]
         )
 
-    async def get_weather(self, device, date=None):
-        params = {"zipcode": device["zip_code"], "apc": "0x01+0x10+0x20+0x30"}
+    async def async_set_tariff(self, properties: list[dict]) -> dict[str, Any]:
+        return await self._post("devices/control/air-cleaner", properties)
+
+    async def async_get_weather(self, date: str | None = None) -> dict[str, Any]:
+        """Read the forecast for the appliance's registered postal code."""
+        params = {"zipcode": self.device.zip_code, "apc": "0x01+0x10+0x20+0x30"}
         if date is not None:
             params["date"] = date
-        return await self.request("GET", "weathers", params=params)
+        return await self._request("GET", "weathers", params=params)
 
-    async def get_air_history(self, device_id, from_time, to_time, count=1000):
-        return await self.history(
-            device_id,
-            [
-                {
-                    "apg": "0x01",
-                    "apc": ["0x20"],
-                    "epc_ext": [{"opc": "k1"}, {"opc": "k2"}, {"opc": "k3"}],
-                }
-            ],
-            from_time,
-            to_time,
-            count=count,
-        )
-
-    async def history(
-        self, device_id, properties, from_time, to_time, count=100, offset=0
-    ):
-        return await self.request(
+    async def async_get_history(
+        self,
+        properties: list[dict],
+        from_time: str,
+        to_time: str,
+        count: int = 100,
+        offset: int = 0,
+    ) -> dict[str, Any]:
+        return await self._request(
             "POST",
             "history-conceal/air-cleaner",
             json={
-                "deviceToken": device_id,
+                "deviceToken": self.device.device_id,
                 "properties": properties,
                 "from_time": from_time,
                 "to_time": to_time,
                 "count": count,
                 "offset": offset,
             },
-        )
-
-    async def write_supplies(self, device_id, properties):
-        return await self.read_properties(
-            device_id, "contents/control/supplies", properties
-        )
-
-    async def write_pet(self, device_id, properties):
-        return await self.read_properties(
-            device_id, "contents/control/pets", properties
-        )
-
-    async def delete_pet(self, device_id, pet_id):
-        return await self.request(
-            "DELETE",
-            "contents/control/pets",
-            params={"device_id": device_id, "apc": "0x00", "adt": pet_id},
         )

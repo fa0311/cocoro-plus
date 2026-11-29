@@ -175,7 +175,7 @@ def parse_status(body: dict, spec: dict) -> dict:
     care_error = None if care_raw is None else bool(care_raw & 4)
     pci_present = k2.get("s9") in ("00", "01")
     pci_output = k2.get("s12") == "FF"
-    if mode == 0x20 and k3.get("s8") == "01" or mode in (0x40, 0x50, 0x60, 0x30):
+    if (mode == 0x20 and k3.get("s8") == "01") or mode in (0x40, 0x50, 0x60, 0x30):
         pci_output = True
     plasma_enabled = (
         None
@@ -301,8 +301,7 @@ def build_command(action: str, value: Any, status: dict, spec: dict) -> list[dic
     if action == "humidification" and (
         current in disabled
         or current == "cleaning_assist"
-        or current == "feel"
-        and not spec.get("hasHumidWhileFeel")
+        or (current == "feel" and not spec.get("hasHumidWhileFeel"))
     ):
         raise ValueError(
             "Humidification control is disabled in the current device state"

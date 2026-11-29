@@ -1,8 +1,12 @@
 """Pure encoders and decoders for the official COCORO AIR cloud controls."""
 
 from copy import deepcopy
+from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from math import floor, isfinite
+from zoneinfo import ZoneInfo
+
+JST = ZoneInfo("Asia/Tokyo")
 
 SUPPLY_TYPES = {
     "dust_filter": "0x00",
@@ -24,6 +28,52 @@ _LIFE_FIELDS = {
     "ion_cartridge": ("ionUnitLimit", "agIonFilterUsed"),
     "pci_unit": ("pciUnitLimit", "pciUnitUsed"),
 }
+
+
+def api_timestamp(moment: datetime, *, wall_clock: bool = False) -> str:
+    """Format an aware datetime for the history API.
+
+    Cost history is keyed by the JST calendar but labelled as UTC, exactly as
+    the official website sends it; ``wall_clock`` reproduces that.
+    """
+    if wall_clock:
+        moment = moment.astimezone(JST).replace(tzinfo=UTC)
+    return (
+        moment.astimezone(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    )
+
+
+def history_properties(kind: str) -> list[dict]:
+    """Select air measurements or daily/monthly electricity cost history."""
+    if kind == "air":
+        return [
+            {
+                "apg": "0x01",
+                "apc": ["0x20"],
+                "epc_ext": [{"opc": "k1"}, {"opc": "k2"}, {"opc": "k3"}],
+            }
+        ]
+    if kind not in ("cost_daily", "cost_monthly"):
+        raise ValueError("Unknown history type")
+    period = "0x00" if kind == "cost_daily" else "0x01"
+    return [
+        {
+            "apg": "0x01",
+            "apc": ["0x40"],
+            "code": {"0x40": {"0x00": period, "0x01": "0x00"}},
+        }
+    ]
+
+
+def first_record(body: dict | None) -> dict:
+    """Return the single record most cloud reads wrap in ``data``."""
+    rows = (body or {}).get("data") or []
+    return rows[0] if rows else {}
+
+
+def supply_has_life(name: str, spec: dict) -> bool:
+    """Whether the appliance reports a lifetime for this supply."""
+    return name in _LIFE_FIELDS and spec.get(_LIFE_FIELDS[name][0]) is not None
 
 
 def _number(value):
