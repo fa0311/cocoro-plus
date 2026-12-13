@@ -70,6 +70,12 @@
       "remaining_time": {
         "name": "残り時間"
       },
+      "detergent_level": {
+        "name": "洗剤残量"
+      },
+      "softener_level": {
+        "name": "柔軟剤残量"
+      },
       "operating_status": {
         "name": "運転モード"
       },

@@ -22,7 +22,9 @@
       "dust_level": { "default": "mdi:blur" },
       "odor_level": { "default": "mdi:scent" },
       "operation_state": { "default": "mdi:washing-machine" },
-      "remaining_time": { "default": "mdi:timer-outline" }
+      "remaining_time": { "default": "mdi:timer-outline" },
+      "detergent_level": { "default": "mdi:bottle-tonic-outline" },
+      "softener_level": { "default": "mdi:bottle-tonic-plus-outline" }
     },
     "switch": {
       "power": { "default": "mdi:air-purifier" }

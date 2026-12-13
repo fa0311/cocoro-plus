@@ -68,6 +68,8 @@ WASH_STATE = {
         {"0xED": "0x0123"},
         {"0x90": "0x42"},
         {"0xD0": "0x00"},
+        # Detergent dispenser on at level 100, softener dispenser off.
+        {"0xF9": "0x0A0164010A640000"},
     ]
 }
 SUPPLIES = {

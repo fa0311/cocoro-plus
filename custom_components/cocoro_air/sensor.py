@@ -143,6 +143,13 @@ WASH_SENSORS = (
         native_unit_of_measurement=UnitOfTime.MINUTES,
         state_class=SensorStateClass.MEASUREMENT,
     ),
+    # Raw dispenser levels (255 = full); their unit is not known yet.
+    CocoroSensorDescription(
+        key="detergent_level", state_class=SensorStateClass.MEASUREMENT
+    ),
+    CocoroSensorDescription(
+        key="softener_level", state_class=SensorStateClass.MEASUREMENT
+    ),
 )
 
 

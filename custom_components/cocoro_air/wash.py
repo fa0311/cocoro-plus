@@ -7,7 +7,12 @@ from typing import Any
 from .air import hex_value
 from .api import CocoroClient, CocoroResponseError, Device
 
-WASH_PROPERTIES = "0x88+0xE2+0xED+0x90+0xD0+0xF0+0xF4"
+WASH_PROPERTIES = "0x88+0xE2+0xED+0x90+0xD0+0xF0+0xF4+0xF9"
+# Everything the cloud lets us read, for diagnostics of fields not decoded yet.
+READABLE_PROPERTIES = (
+    "0x82+0x86+0x88+0x8A+0x8B+0x8C+0x90+0x91+0x92+0xB0+0xB2+0xD0+0xE2+0xE5"
+    "+0xE6+0xE8+0xE9+0xED+0xF0+0xF1+0xF2+0xF3+0xF4+0xF6+0xF9+0xFA+0xFC"
+)
 OPERATION_STATES = {
     0x41: "washing",
     0x42: "rinsing",
@@ -63,14 +68,34 @@ def parse_duration(value: Any) -> int | None:
     return data[0] * 60 + data[1]
 
 
-def parse_wash_data(data: list[dict[str, Any]]) -> dict[str, Any]:
-    """Decode established fields; do not guess unknown operation codes."""
-    properties = {
+def parse_dosing(value: Any) -> dict[str, int | None]:
+    """F9 holds each automatic dispenser's raw level and whether it is in use.
+
+    The official app only tells 255 (full), 0 (empty) and anything else (low)
+    apart; the raw level is kept so that its scale can be learned from history.
+    A dispenser that is switched off has no meaningful level.
+    """
+    data = _bytes(value)
+    if data is None or len(data) < 7:
+        return {"detergent_level": None, "softener_level": None}
+    return {
+        "detergent_level": data[2] if data[3] == 1 else None,
+        "softener_level": data[5] if data[6] == 1 else None,
+    }
+
+
+def _properties(data: list[dict[str, Any]]) -> dict[str, Any]:
+    return {
         key.upper(): value
         for item in data
         for key, value in item.items()
         if key != "time"
     }
+
+
+def parse_wash_data(data: list[dict[str, Any]]) -> dict[str, Any]:
+    """Decode established fields; do not guess unknown operation codes."""
+    properties = _properties(data)
     stage = hex_value(properties.get("0XE2"))
     fault = {0x41: True, 0x42: False}.get(hex_value(properties.get("0X88")))
     reserved = {0x41: True, 0x42: False}.get(hex_value(properties.get("0X90")))
@@ -104,6 +129,7 @@ def parse_wash_data(data: list[dict[str, Any]]) -> dict[str, Any]:
         "running": running,
         "reserved": reserved,
         "fault": fault,
+        **parse_dosing(properties.get("0XF9")),
     }
 
 
@@ -125,6 +151,19 @@ class WashDevice:
             },
         )
         return parse_wash_data(body["data"])
+
+    async def async_read_properties(self) -> dict[str, Any]:
+        """Every readable property, raw, for fields that are not decoded yet."""
+        body = await self.client.async_request(
+            "sensors",
+            "sensors_021",
+            params={
+                "device_id": self.device.device_id,
+                "event_key": "echonet_property",
+                "epc": READABLE_PROPERTIES,
+            },
+        )
+        return dict(sorted(_properties(body["data"]).items()))
 
     async def async_get_course(self, course_id: str) -> dict:
         """Fetch the same device-specific course detail used by the official page."""

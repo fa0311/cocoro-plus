@@ -9,7 +9,7 @@ A Home Assistant custom integration for SHARP air cleaners and washing machines 
 | Air cleaner / humidifying air cleaner | Power, exact SHARP operating presets, humidification setting, temperature, humidity, PM2.5, cleaned air volume, odor/dust/cleanliness levels |
 | AIR cloud features | Cloud service setting, notification switches and temperature thresholds, electricity rate and daily/monthly cost, outdoor weather and air forecasts, filter/supply life and maintenance dates, refresh button |
 | AIR diagnostics | Water tank, actual humidification, empty water tank, plasma setting, child lock, light sensor, maintenance and unit errors, where supported |
-| Washing machine | Operation state, remaining minutes, running, reservation and fault indicators; actions to read and download supported courses |
+| Washing machine | Operation state, remaining minutes, running, reservation and fault indicators, raw detergent and softener dispenser levels (255 = full, 0 = empty; shown only while that dispenser is on); actions to read and download supported courses |
 
 Entities and operating presets depend on the appliance's reported capabilities. Turn the AIR appliance on and wait for its reported running state before selecting a preset; the official API disables preset changes while stopped. Humidification control changes its enabled setting, rather than a target humidity. The separate humidifying indicator reports actual operation. Ordinal levels follow the official application: odor 0–3 and dust/cleanliness 0–4. Suppressed, measuring and out-of-range numeric measurements remain `unknown`; temperature, humidity and PM2.5 expose a `measurement_status` attribute for these cases.
 
@@ -33,7 +33,7 @@ One entry stands for one account, and Home Assistant follows it:
 - The account is checked every 15 minutes. An appliance registered later appears by itself, named and placed in an area as the cloud describes it.
 - An appliance removed from the account is deleted from Home Assistant once three consecutive checks no longer list it, so that a brief cloud hiccup does not discard its entities. Until then it can also be deleted by hand from its device page.
 
-**Reconfigure** replaces the stored password. Credentials are stored in the config entry. Logs and diagnostics exclude credentials, device identifiers, authentication URLs and raw responses.
+**Reconfigure** replaces the stored password. Credentials are stored in the config entry. Logs and diagnostics exclude credentials, device identifiers, authentication URLs and raw responses. Diagnostics do include each washer's raw readable properties, so that fields not decoded yet can be worked out.
 
 ### Upgrading from 1.x
 

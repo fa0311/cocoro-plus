@@ -70,6 +70,12 @@
       "remaining_time": {
         "name": "Remaining time"
       },
+      "detergent_level": {
+        "name": "Detergent level"
+      },
+      "softener_level": {
+        "name": "Softener level"
+      },
       "operating_status": {
         "name": "Operating status"
       },

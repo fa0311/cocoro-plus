@@ -68,6 +68,8 @@ async def test_setup_creates_every_appliance(
         "button.study_purifier_refresh_cloud_data": "unknown",
         "sensor.washer_operation_state": "washing",
         "sensor.washer_remaining_time": "95",
+        "sensor.washer_detergent_level": "100",
+        "sensor.washer_softener_level": "unknown",
         "binary_sensor.washer_running": "on",
         "binary_sensor.washer_fault": "off",
     }
