@@ -24,7 +24,18 @@
       "operation_state": { "default": "mdi:washing-machine" },
       "remaining_time": { "default": "mdi:timer-outline" },
       "detergent_level": { "default": "mdi:bottle-tonic-outline" },
-      "softener_level": { "default": "mdi:bottle-tonic-plus-outline" }
+      "softener_level": { "default": "mdi:bottle-tonic-plus-outline" },
+      "course": { "default": "mdi:format-list-bulleted" },
+      "reservation_time": { "default": "mdi:clock-outline" },
+      "detergent_dose": { "default": "mdi:cup-water" },
+      "softener_dose": { "default": "mdi:cup-water" },
+      "auto_detergent": { "default": "mdi:bottle-tonic-outline" },
+      "auto_softener": { "default": "mdi:bottle-tonic-plus-outline" },
+      "detergent": { "default": "mdi:bottle-tonic-outline" },
+      "delicate_detergent": { "default": "mdi:tshirt-crew-outline" },
+      "last_wash": { "default": "mdi:washing-machine" },
+      "last_wash_course": { "default": "mdi:format-list-bulleted" },
+      "last_wash_report": { "default": "mdi:message-text-outline" }
     },
     "switch": {
       "power": { "default": "mdi:air-purifier" }

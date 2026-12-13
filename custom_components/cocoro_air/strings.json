@@ -76,6 +76,49 @@
       "softener_level": {
         "name": "Softener level"
       },
+      "course": {
+        "name": "Course"
+      },
+      "reservation_time": {
+        "name": "Reservation time"
+      },
+      "detergent_dose": {
+        "name": "Detergent dose",
+        "state": {
+          "less": "Less",
+          "standard": "Standard",
+          "more": "More"
+        }
+      },
+      "softener_dose": {
+        "name": "Softener dose",
+        "state": {
+          "less": "Less",
+          "standard": "Standard",
+          "more": "More"
+        }
+      },
+      "auto_detergent": {
+        "name": "Auto-dispensed detergent"
+      },
+      "auto_softener": {
+        "name": "Auto-dispensed softener"
+      },
+      "detergent": {
+        "name": "Detergent"
+      },
+      "delicate_detergent": {
+        "name": "Delicate detergent"
+      },
+      "last_wash": {
+        "name": "Last wash"
+      },
+      "last_wash_course": {
+        "name": "Last wash course"
+      },
+      "last_wash_report": {
+        "name": "Last wash report"
+      },
       "operating_status": {
         "name": "Operating status"
       },

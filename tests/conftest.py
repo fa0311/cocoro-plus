@@ -70,6 +70,43 @@ WASH_STATE = {
         {"0xD0": "0x00"},
         # Detergent dispenser on at level 100, softener dispenser off.
         {"0xF9": "0x0A0164010A640000"},
+        # A drum (byte 10) of generation 0x17 (byte 4), on the standard course.
+        {"0xF0": "0x00000000170003783C02001F0111111111111100000000000000004A50000101"},
+        {"0xF4": "0x" + "00" * 15 + "00" + "00" * 50},
+        {"0xFC": "0x0207E9"},
+    ]
+}
+WASH_SUPPLIES = {
+    "data": [
+        {
+            "0x10": [
+                {"0x00": "0xFFFFFFFF", "0x01": "0x80", "0x03": "0x10"},
+                {"0x00": "0xFFFFFFFF", "0x01": "0x80", "0x03": "0x11"},
+                {
+                    "0x00": "0x000000D1",
+                    "0x01": "0x70",
+                    "0x03": "0x20",
+                    "0x04": "アタックZERO ドラム式専用",
+                    "0x05": "0x08",
+                    "0x06": "0x0A",
+                    "0x07": "0x0C",
+                },
+                {"0x00": "0xFFFFFFFF", "0x01": "0x80", "0x03": "0x21"},
+            ],
+            "0x20": [{"0x00": "0x0000000D", "0x01": "0x10", "0x04": "アタック"}],
+        }
+    ]
+}
+WASH_REPORT = {
+    "data": [
+        {
+            "0x10": "標準コース",
+            "0x11": "0x00000003",
+            "0x12": "0x00000005",
+            "0x13": "0x02",
+            "0x14": "綿多めの衣類と判定しました。",
+            "0x15": "2026-12-06T09:44:04Z",
+        }
     ]
 }
 SUPPLIES = {
@@ -171,6 +208,10 @@ class FakeCloud:
                 device
                 for device in devices
                 if device["device_id"] == kwargs["params"]["device_id"]
+            )
+        if client.service is Service.WASH and method == "POST":
+            return {"contents/supplies": WASH_SUPPLIES, "sensors": WASH_REPORT}.get(
+                path, {"data": []}
             )
         if method == "GET":
             return {

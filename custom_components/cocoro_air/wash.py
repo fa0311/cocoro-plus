@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from datetime import datetime, timedelta
 from typing import Any
 
 from .air import hex_value
 from .api import CocoroClient, CocoroResponseError, Device
+from .cloud import JST
 
-WASH_PROPERTIES = "0x88+0xE2+0xED+0x90+0xD0+0xF0+0xF4+0xF9"
+WASH_PROPERTIES = "0x88+0xE2+0xED+0x90+0xD0+0xF0+0xF4+0xF9+0x91+0x92+0xFC"
 # Everything the cloud lets us read, for diagnostics of fields not decoded yet.
 READABLE_PROPERTIES = (
     "0x82+0x86+0x88+0x8A+0x8B+0x8C+0x90+0x91+0x92+0xB0+0xB2+0xD0+0xE2+0xE5"
@@ -54,6 +57,112 @@ STATE_OPTIONS = [
 ]
 
 
+MACHINE_TYPES = {0: "drum", 1: "vertical", 2: "auto"}
+DOSE_OPTIONS = ["less", "standard", "more"]
+# Supply registrations, by the code the official app files them under.
+SUPPLIES = {
+    "0x20": "auto_detergent",
+    "0x21": "auto_softener",
+    "0x10": "detergent",
+    "0x11": "delicate_detergent",
+}
+UNREGISTERED = "0xFFFFFFFF"
+# The last wash report the official app shows (0x40 is an access token).
+REPORT_PROPERTIES = ["0x10", "0x11", "0x12", "0x13", "0x14", "0x15"]
+
+
+def _scented(threshold: int) -> Callable[[int, int], str]:
+    def name(generation: int, year: int) -> str:
+        return "柔軟剤プラスコース" if generation >= threshold else "香りプラスコース"
+
+    return name
+
+
+def _by_year(since: int, new: str, old: str) -> Callable[[int, int], str]:
+    return lambda generation, year: new if year >= since else old
+
+
+# Built-in course names per machine type, as the official app lists them. A
+# name may depend on the appliance generation (F0 byte 4) or model year (FC).
+# Codes the app leaves blank are absent; codes past them are downloaded
+# courses, whose names come from the cloud.
+type CourseName = str | Callable[[int, int], str]
+COURSES: dict[str, tuple[dict[int, CourseName], set[int]]] = {
+    "drum": (
+        {
+            0: "標準コース",
+            14: "標準コース",
+            1: "時短コース",
+            2: "シワ抑えコース",
+            3: "おうち流コース",
+            4: _scented(20),
+            5: "温水極め洗いコース",
+            6: "ホームクリーニングコース",
+            7: _by_year(2026, "大物・毛布コース", "毛布コース"),
+            9: "槽洗浄コース",
+            11: _by_year(2020, "除菌・消臭コース", "消臭コース"),
+            12: "サッと予洗いコース",
+            13: "槽クリーンコース",
+            15: "ガンコ汚れコース",
+            25: "洗乾80分コース",
+            27: "タオルケアコース",
+        },
+        {8, 10, *range(16, 25), 26, *range(28, 64)},
+    ),
+    "vertical": (
+        {
+            0: "標準コース",
+            18: "標準コース",
+            1: "おうち流コース",
+            2: "10分洗濯コース",
+            3: "サッと予洗いコース",
+            4: "温風プラス洗いコース",
+            5: "ホームクリーニングコース",
+            6: "シワ抑えコース",
+            7: "毛布コース",
+            8: _scented(19),
+            9: _by_year(2021, "ハンガー除菌・乾燥コース", "ハンガー乾燥コース"),
+            10: "槽クリーンコース",
+            11: _by_year(
+                2021, "ハンガー除菌・消臭コース（５分）", "ハンガー消臭コース（５分）"
+            ),
+            12: _by_year(
+                2021,
+                "ハンガー除菌・消臭コース（１０分）",
+                "ハンガー消臭コース（１０分）",
+            ),
+            13: _by_year(
+                2021,
+                "ハンガー除菌・消臭コース（３０分）",
+                "ハンガー消臭コース（３０分）",
+            ),
+            17: "槽洗浄コース",
+            19: "温つけおき洗いコース",
+        },
+        {*range(14, 17), *range(20, 64)},
+    ),
+    "auto": (
+        {
+            0: "標準コース",
+            18: "標準コース",
+            1: "おうち流コース",
+            2: "10分洗濯コース",
+            3: "サッと予洗いコース",
+            4: _by_year(2026, "大物・毛布コース", "毛布コース"),
+            5: "槽クリーンコース",
+            6: "ガンコ汚れコース",
+            7: "おしゃれ着コース",
+            8: "シワ抑えコース",
+            9: "槽洗浄コース",
+            10: _scented(18),
+            19: "ガンコつけおきコース",
+            20: "ていねいすすぎコース",
+        },
+        {*range(11, 18), *range(21, 64)},
+    ),
+}
+
+
 def _bytes(value: Any) -> bytes | None:
     if value is None:
         return None
@@ -68,6 +177,72 @@ def parse_duration(value: Any) -> int | None:
     return data[0] * 60 + data[1]
 
 
+def builtin_course(
+    code: int, machine: str, generation: int, year: int
+) -> str | bool | None:
+    """A built-in course's name, None for a blank one, False if downloaded."""
+    names, blank = COURSES[machine]
+    if code in blank:
+        return None
+    name = names.get(code)
+    if name is None:
+        return False
+    return name if isinstance(name, str) else name(generation, year)
+
+
+def parse_reservation(
+    reserved: bool | None,
+    machine: str | None,
+    properties: dict[str, Any],
+    now: datetime,
+) -> datetime | None:
+    """When a reservation is due: drums store a clock time (91), others a delay (92)."""
+    if reserved is not True or machine is None:
+        return None
+    if machine == "drum":
+        data = _bytes(properties.get("0X91"))
+        if data is None or len(data) < 2 or data[0] > 23 or data[1] > 59:
+            return None
+        due = now.astimezone(JST).replace(
+            hour=data[0], minute=data[1], second=0, microsecond=0
+        )
+        return due if due > now else due + timedelta(days=1)
+    data = _bytes(properties.get("0X92"))
+    if data is None or len(data) < 2 or data[1] > 59:
+        return None
+    due = now + timedelta(hours=data[0], minutes=data[1])
+    return due.replace(second=0, microsecond=0)
+
+
+def parse_supplies(record: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Registered detergents by role; an unregistered one is left out."""
+    return {
+        SUPPLIES[row["0x03"]]: row
+        for row in record.get("0x10", [])
+        if row.get("0x03") in SUPPLIES and row.get("0x00") != UNREGISTERED
+    }
+
+
+def parse_dose(level: int | None, supply: dict[str, Any] | None) -> str | None:
+    """Compare the dose set in F9 with the registered detergent's standard dose."""
+    if level is None or supply is None or "0x06" not in supply:
+        return None
+    standard = int(supply["0x06"], 16)
+    if level == standard:
+        return "standard"
+    return "less" if level < standard else "more"
+
+
+def parse_report(record: dict[str, Any]) -> dict[str, Any]:
+    """The last wash report: its course, its message and when it ended."""
+    finished = record.get("0x15")
+    return {
+        "last_wash": datetime.fromisoformat(finished) if finished else None,
+        "last_wash_course": record.get("0x10") or None,
+        "last_wash_report": record.get("0x14") or None,
+    }
+
+
 def parse_dosing(value: Any) -> dict[str, int | None]:
     """F9 holds each automatic dispenser's raw level and whether it is in use.
 
@@ -77,10 +252,16 @@ def parse_dosing(value: Any) -> dict[str, int | None]:
     """
     data = _bytes(value)
     if data is None or len(data) < 7:
-        return {"detergent_level": None, "softener_level": None}
+        return dict.fromkeys(
+            ("detergent_level", "softener_level", "detergent_dose", "softener_dose")
+        )
+    detergent, softener = data[3] == 1, data[6] == 1
     return {
-        "detergent_level": data[2] if data[3] == 1 else None,
-        "softener_level": data[5] if data[6] == 1 else None,
+        "detergent_level": data[2] if detergent else None,
+        "softener_level": data[5] if softener else None,
+        # Raw doses; named against the registered detergent by the coordinator.
+        "detergent_dose": data[0] if detergent else None,
+        "softener_dose": data[4] if softener else None,
     }
 
 
@@ -93,7 +274,9 @@ def _properties(data: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def parse_wash_data(data: list[dict[str, Any]]) -> dict[str, Any]:
+def parse_wash_data(
+    data: list[dict[str, Any]], now: datetime | None = None
+) -> dict[str, Any]:
     """Decode established fields; do not guess unknown operation codes."""
     properties = _properties(data)
     stage = hex_value(properties.get("0XE2"))
@@ -123,7 +306,18 @@ def parse_wash_data(data: list[dict[str, Any]]) -> dict[str, Any]:
     remaining = parse_duration(properties.get("0XED"))
     if state not in ACTIVE_STATES or stage in (0xE4, 0xE5):
         remaining = None
+    machine = MACHINE_TYPES.get(machine_type)
+    model_year = _bytes(properties.get("0XFC"))
     return {
+        "course_code": course_code,
+        "machine": machine,
+        "generation": capabilities[4] if capabilities and len(capabilities) > 4 else 0,
+        "model_year": (
+            int.from_bytes(model_year[1:3]) if model_year and len(model_year) > 2 else 0
+        ),
+        "reservation_time": parse_reservation(
+            reserved, machine, properties, now or datetime.now(JST)
+        ),
         "operation_state": state,
         "remaining_time": remaining,
         "running": running,
@@ -139,6 +333,7 @@ class WashDevice:
     def __init__(self, client: CocoroClient, device: Device) -> None:
         self.client = client
         self.device = device
+        self._downloaded: dict[int, str | None] = {}
 
     async def async_update(self) -> dict[str, Any]:
         body = await self.client.async_request(
@@ -150,7 +345,67 @@ class WashDevice:
                 "epc": WASH_PROPERTIES,
             },
         )
-        return parse_wash_data(body["data"])
+        state = parse_wash_data(body["data"])
+        state["course"] = await self.async_course_name(state)
+        return state
+
+    async def async_course_name(self, state: dict[str, Any]) -> str | None:
+        """Name the selected course; a downloaded one is looked up once."""
+        code, machine = state["course_code"], state["machine"]
+        if code is None or machine is None:
+            return None
+        name = builtin_course(code, machine, state["generation"], state["model_year"])
+        if name is not False:
+            return name
+        if code not in self._downloaded:
+            try:
+                body = await self.client.async_request(
+                    "sensors",
+                    "sensors_post_021",
+                    method="POST",
+                    json={
+                        "deviceToken": self.device.device_id,
+                        "properties": [
+                            {
+                                "apg": "0x02",
+                                "apc": ["0x00", "0x01", "0x02", "0x09"],
+                                "code": {
+                                    "0x00": {"0x00": "0x11"},
+                                    "0x01": {"0x00": f"0x{code:02x}"},
+                                },
+                            }
+                        ],
+                    },
+                )
+            except CocoroResponseError:
+                # Not known to the cloud (yet): try again on the next poll.
+                return None
+            self._downloaded[code] = (body["data"] or [{}])[0].get("0x02")
+        return self._downloaded[code]
+
+    async def async_get_supplies(self) -> dict[str, Any]:
+        """Registered detergents and their standard doses."""
+        return await self.client.async_request(
+            "contents/supplies",
+            "contents_supplies_021",
+            method="POST",
+            json={
+                "deviceToken": self.device.device_id,
+                "properties": [{"apg": "0x01", "apc": ["0x10", "0x20"]}],
+            },
+        )
+
+    async def async_get_report(self) -> dict[str, Any]:
+        """The report of the last wash."""
+        return await self.client.async_request(
+            "sensors",
+            "sensors_post_021",
+            method="POST",
+            json={
+                "deviceToken": self.device.device_id,
+                "properties": [{"apg": "0x02", "apc": REPORT_PROPERTIES}],
+            },
+        )
 
     async def async_read_properties(self) -> dict[str, Any]:
         """Every readable property, raw, for fields that are not decoded yet."""

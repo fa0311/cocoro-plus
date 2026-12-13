@@ -44,7 +44,12 @@ from .const import (
     Service,
 )
 from .protocol import build_command, supported_modes
-from .wash import WashDevice
+from .wash import (
+    WashDevice,
+    parse_dose,
+    parse_report,
+    parse_supplies as parse_wash_supplies,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -97,9 +102,58 @@ class CocoroCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
 
 class CocoroWashCoordinator(CocoroCoordinator):
-    """A washer."""
+    """A washer: its state, plus detergents and the last wash report."""
 
     api: WashDevice
+
+    def __init__(
+        self, hass: HomeAssistant, entry: CocoroConfigEntry, api: WashDevice
+    ) -> None:
+        super().__init__(hass, entry, api)
+        self._supplies: dict[str, dict[str, Any]] = {}
+        self._report: dict[str, Any] = parse_report({})
+        self._cloud_due = 0.0
+        self._running: bool | None = None
+
+    async def _async_fetch(self) -> dict[str, Any]:
+        state = await self.api.async_update()
+        # A wash that just ended has a new report, and settings may have changed.
+        ended = self._running is True and state["running"] is False
+        self._running = state["running"]
+        if ended or time.monotonic() >= self._cloud_due:
+            await self._async_fetch_cloud()
+            self._cloud_due = time.monotonic() + CLOUD_INTERVAL.total_seconds()
+        return {
+            **state,
+            "detergent_dose": parse_dose(
+                state["detergent_dose"], self._supplies.get("auto_detergent")
+            ),
+            "softener_dose": parse_dose(
+                state["softener_dose"], self._supplies.get("auto_softener")
+            ),
+            **{
+                name: self._supplies.get(name, {}).get("0x04")
+                for name in (
+                    "auto_detergent",
+                    "auto_softener",
+                    "detergent",
+                    "delicate_detergent",
+                )
+            },
+            **self._report,
+        }
+
+    async def _async_fetch_cloud(self) -> None:
+        """Cloud extras may fail without making the washer unavailable."""
+        try:
+            self._supplies = parse_wash_supplies(
+                first_record(await self.api.async_get_supplies())
+            )
+            self._report = parse_report(first_record(await self.api.async_get_report()))
+        except AuthenticationError:
+            raise
+        except CocoroError as err:
+            _LOGGER.debug("Unable to refresh cloud data of %s: %s", self.name, err)
 
 
 class CocoroAirCoordinator(CocoroCoordinator):

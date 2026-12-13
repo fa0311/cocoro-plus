@@ -76,6 +76,49 @@
       "softener_level": {
         "name": "柔軟剤残量"
       },
+      "course": {
+        "name": "コース"
+      },
+      "reservation_time": {
+        "name": "予約時刻"
+      },
+      "detergent_dose": {
+        "name": "洗剤の投入量",
+        "state": {
+          "less": "少なめ",
+          "standard": "標準",
+          "more": "多め"
+        }
+      },
+      "softener_dose": {
+        "name": "柔軟剤の投入量",
+        "state": {
+          "less": "少なめ",
+          "standard": "標準",
+          "more": "多め"
+        }
+      },
+      "auto_detergent": {
+        "name": "自動投入の洗剤"
+      },
+      "auto_softener": {
+        "name": "自動投入の柔軟剤"
+      },
+      "detergent": {
+        "name": "洗濯用洗剤"
+      },
+      "delicate_detergent": {
+        "name": "おしゃれ着用洗剤"
+      },
+      "last_wash": {
+        "name": "前回の洗濯"
+      },
+      "last_wash_course": {
+        "name": "前回のコース"
+      },
+      "last_wash_report": {
+        "name": "前回の洗濯レポート"
+      },
       "operating_status": {
         "name": "運転モード"
       },

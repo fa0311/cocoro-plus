@@ -37,7 +37,7 @@ from .entity import (
     async_add_appliance_entities,
     async_add_supply_entities,
 )
-from .wash import STATE_OPTIONS
+from .wash import DOSE_OPTIONS, STATE_OPTIONS
 
 PARALLEL_UPDATES = 0
 
@@ -150,6 +150,23 @@ WASH_SENSORS = (
     CocoroSensorDescription(
         key="softener_level", state_class=SensorStateClass.MEASUREMENT
     ),
+    CocoroSensorDescription(key="course"),
+    CocoroSensorDescription(
+        key="reservation_time", device_class=SensorDeviceClass.TIMESTAMP
+    ),
+    CocoroSensorDescription(
+        key="detergent_dose", device_class=SensorDeviceClass.ENUM, options=DOSE_OPTIONS
+    ),
+    CocoroSensorDescription(
+        key="softener_dose", device_class=SensorDeviceClass.ENUM, options=DOSE_OPTIONS
+    ),
+    CocoroSensorDescription(key="auto_detergent"),
+    CocoroSensorDescription(key="auto_softener"),
+    CocoroSensorDescription(key="detergent"),
+    CocoroSensorDescription(key="delicate_detergent"),
+    CocoroSensorDescription(key="last_wash", device_class=SensorDeviceClass.TIMESTAMP),
+    CocoroSensorDescription(key="last_wash_course"),
+    CocoroSensorDescription(key="last_wash_report"),
 )
 
 
