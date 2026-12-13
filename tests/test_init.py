@@ -20,6 +20,8 @@ from custom_components.cocoro_air.const import (
     STALE_AFTER_DISCOVERIES,
     Service,
 )
+from custom_components.cocoro_air.coordinator import FAILURES_BEFORE_UNAVAILABLE
+from custom_components.cocoro_air.wash import STATE_HOLD
 
 from .conftest import AIR_1, AIR_2, WASH_1, FakeCloud, air_info
 
@@ -285,7 +287,7 @@ async def test_washer_keeps_its_last_full_state(
     )
     # Identification only, as the cloud answers most polls.
     cloud.responses["sensors"] = {"data": [{"0x8A": "0x000005"}]}
-    freezer.tick(timedelta(minutes=9))
+    freezer.tick(STATE_HOLD - timedelta(minutes=1))
     await refresh_washer(hass, loaded_entry)
     assert hass.states.get("sensor.washer_operation_state").state == "washing"
 
@@ -298,7 +300,7 @@ async def test_only_repeated_failures_make_an_appliance_unavailable(
     hass: HomeAssistant, cloud: FakeCloud, loaded_entry: MockConfigEntry
 ) -> None:
     cloud.errors["sensors"] = CocoroError("Device is unavailable")
-    for _ in range(2):
+    for _ in range(FAILURES_BEFORE_UNAVAILABLE - 1):
         await refresh_washer(hass, loaded_entry)
         assert hass.states.get("sensor.washer_operation_state").state == "washing"
 

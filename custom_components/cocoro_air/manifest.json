@@ -9,5 +9,5 @@
   "iot_class": "cloud_polling",
   "issue_tracker": "https://github.com/fa0311/cocoro-air/issues",
   "requirements": [],
-  "version": "2.3.0"
+  "version": "2.3.1"
 }

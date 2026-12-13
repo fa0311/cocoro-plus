@@ -61,10 +61,10 @@ STATE_OPTIONS = [
 MACHINE_TYPES = {0: "drum", 1: "vertical", 2: "auto"}
 DOSE_OPTIONS = ["less", "standard", "more"]
 LEVEL_OPTIONS = ["sufficient", "low", "empty"]
-# The cloud answers most polls with identification only, even mid-wash, where
-# a full answer comes every three to four minutes. The last full answer stands
-# in for this long; a washer that is off never answers in full.
-STATE_HOLD = timedelta(minutes=10)
+# The cloud answers most polls with identification only, even mid-wash: a full
+# answer comes every few minutes, but at times not for over 20. The last full
+# answer stands in for this long; a washer that is off never answers in full.
+STATE_HOLD = timedelta(minutes=30)
 # Supply registrations, by the code the official app files them under.
 SUPPLIES = {
     "0x20": "auto_detergent",

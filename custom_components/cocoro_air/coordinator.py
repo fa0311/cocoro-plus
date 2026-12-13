@@ -53,7 +53,7 @@ from .wash import (
 
 _LOGGER = logging.getLogger(__name__)
 
-FAILURES_BEFORE_UNAVAILABLE = 3
+FAILURES_BEFORE_UNAVAILABLE = 5
 
 type CocoroConfigEntry = ConfigEntry[CocoroAccountCoordinator]
 

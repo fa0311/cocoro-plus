@@ -30,7 +30,7 @@ Home Assistant 2026.10 or newer is required.
 One entry stands for one account, and Home Assistant follows it:
 
 - Every air cleaner and washer of the account is added. An appliance you do not want can be disabled on its device page.
-- An appliance becomes unavailable only after three failed polls in a row: the cloud fails a few percent of polls of every appliance. A washer keeps its last full state for 10 minutes, since the cloud answers most polls with identification only.
+- An appliance becomes unavailable only after five failed polls in a row: the cloud fails a few percent of polls of every appliance. A washer keeps its last full state for 30 minutes, since the cloud answers most polls with identification only.
 - The account is checked every 15 minutes. An appliance registered later appears by itself, named and placed in an area as the cloud describes it.
 - An appliance removed from the account is deleted from Home Assistant once three consecutive checks no longer list it, so that a brief cloud hiccup does not discard its entities. Until then it can also be deleted by hand from its device page.
 
