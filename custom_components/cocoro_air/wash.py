@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import datetime, timedelta
+import time
 from typing import Any
 
 from .air import hex_value
@@ -59,6 +60,11 @@ STATE_OPTIONS = [
 
 MACHINE_TYPES = {0: "drum", 1: "vertical", 2: "auto"}
 DOSE_OPTIONS = ["less", "standard", "more"]
+LEVEL_OPTIONS = ["sufficient", "low", "empty"]
+# The cloud answers most polls with identification only, even mid-wash, where
+# a full answer comes every three to four minutes. The last full answer stands
+# in for this long; a washer that is off never answers in full.
+STATE_HOLD = timedelta(minutes=10)
 # Supply registrations, by the code the official app files them under.
 SUPPLIES = {
     "0x20": "auto_detergent",
@@ -243,22 +249,36 @@ def parse_report(record: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def parse_dosing(value: Any) -> dict[str, int | None]:
-    """F9 holds each automatic dispenser's raw level and whether it is in use.
+def level_name(level: int | None) -> str | None:
+    """255 while enough is left: a dose does not lower it until it runs low."""
+    if level is None:
+        return None
+    return {255: "sufficient", 0: "empty"}.get(level, "low")
 
-    The official app only tells 255 (full), 0 (empty) and anything else (low)
-    apart; the raw level is kept so that its scale can be learned from history.
-    A dispenser that is switched off has no meaningful level.
+
+def parse_dosing(value: Any) -> dict[str, Any]:
+    """F9 holds each automatic dispenser's level, dose and whether it is in use.
+
+    A dispenser that is switched off has no meaningful level or dose.
     """
     data = _bytes(value)
     if data is None or len(data) < 7:
         return dict.fromkeys(
-            ("detergent_level", "softener_level", "detergent_dose", "softener_dose")
+            (
+                "detergent_level",
+                "detergent_raw_level",
+                "softener_level",
+                "softener_raw_level",
+                "detergent_dose",
+                "softener_dose",
+            )
         )
     detergent, softener = data[3] == 1, data[6] == 1
     return {
-        "detergent_level": data[2] if detergent else None,
-        "softener_level": data[5] if softener else None,
+        "detergent_level": level_name(data[2] if detergent else None),
+        "detergent_raw_level": data[2] if detergent else None,
+        "softener_level": level_name(data[5] if softener else None),
+        "softener_raw_level": data[5] if softener else None,
         # Raw doses; named against the registered detergent by the coordinator.
         "detergent_dose": data[0] if detergent else None,
         "softener_dose": data[4] if softener else None,
@@ -275,10 +295,9 @@ def _properties(data: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def parse_wash_data(
-    data: list[dict[str, Any]], now: datetime | None = None
+    properties: dict[str, Any], now: datetime | None = None
 ) -> dict[str, Any]:
     """Decode established fields; do not guess unknown operation codes."""
-    properties = _properties(data)
     stage = hex_value(properties.get("0XE2"))
     fault = {0x41: True, 0x42: False}.get(hex_value(properties.get("0X88")))
     reserved = {0x41: True, 0x42: False}.get(hex_value(properties.get("0X90")))
@@ -334,6 +353,8 @@ class WashDevice:
         self.client = client
         self.device = device
         self._downloaded: dict[int, str | None] = {}
+        self._full: dict[str, Any] = {}
+        self._full_at = 0.0
 
     async def async_update(self) -> dict[str, Any]:
         body = await self.client.async_request(
@@ -345,7 +366,12 @@ class WashDevice:
                 "epc": WASH_PROPERTIES,
             },
         )
-        state = parse_wash_data(body["data"])
+        properties = _properties(body["data"])
+        if "0XE2" in properties:
+            self._full, self._full_at = properties, time.monotonic()
+        elif time.monotonic() - self._full_at < STATE_HOLD.total_seconds():
+            properties = self._full
+        state = parse_wash_data(properties)
         state["course"] = await self.async_course_name(state)
         return state
 

@@ -9,7 +9,7 @@ A Home Assistant custom integration for SHARP air cleaners and washing machines 
 | Air cleaner / humidifying air cleaner | Power, exact SHARP operating presets, humidification setting, temperature, humidity, PM2.5, cleaned air volume, odor/dust/cleanliness levels |
 | AIR cloud features | Cloud service setting, notification switches and temperature thresholds, electricity rate and daily/monthly cost, outdoor weather and air forecasts, filter/supply life and maintenance dates, refresh button |
 | AIR diagnostics | Water tank, actual humidification, empty water tank, plasma setting, child lock, light sensor, maintenance and unit errors, where supported |
-| Washing machine | Operation state, remaining minutes, running, reservation and fault indicators, selected course, reservation time, raw detergent and softener dispenser levels (255 = full, 0 = empty) and doses (less/standard/more) while that dispenser is on, registered detergents, and the last wash (when, course and the washer's report); actions to read and download supported courses |
+| Washing machine | Operation state, remaining minutes, running, reservation and fault indicators, selected course, reservation time, detergent and softener levels (sufficient/low/empty, with the raw value as an attribute) and doses (less/standard/more) while that dispenser is on, registered detergents, and the last wash (when, course and the washer's report); actions to read and download supported courses |
 
 Entities and operating presets depend on the appliance's reported capabilities. Turn the AIR appliance on and wait for its reported running state before selecting a preset; the official API disables preset changes while stopped. Humidification control changes its enabled setting, rather than a target humidity. The separate humidifying indicator reports actual operation. Ordinal levels follow the official application: odor 0–3 and dust/cleanliness 0–4. Suppressed, measuring and out-of-range numeric measurements remain `unknown`; temperature, humidity and PM2.5 expose a `measurement_status` attribute for these cases.
 
@@ -30,6 +30,7 @@ Home Assistant 2026.10 or newer is required.
 One entry stands for one account, and Home Assistant follows it:
 
 - Every air cleaner and washer of the account is added. An appliance you do not want can be disabled on its device page.
+- An appliance becomes unavailable only after three failed polls in a row: the cloud fails a few percent of polls of every appliance. A washer keeps its last full state for 10 minutes, since the cloud answers most polls with identification only.
 - The account is checked every 15 minutes. An appliance registered later appears by itself, named and placed in an area as the cloud describes it.
 - An appliance removed from the account is deleted from Home Assistant once three consecutive checks no longer list it, so that a brief cloud hiccup does not discard its entities. Until then it can also be deleted by hand from its device page.
 

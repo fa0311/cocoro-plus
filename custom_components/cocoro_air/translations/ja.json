@@ -71,10 +71,30 @@
         "name": "残り時間"
       },
       "detergent_level": {
-        "name": "洗剤残量"
+        "name": "洗剤残量",
+        "state": {
+          "sufficient": "十分",
+          "low": "少ない",
+          "empty": "空"
+        },
+        "state_attributes": {
+          "raw_level": {
+            "name": "生の値"
+          }
+        }
       },
       "softener_level": {
-        "name": "柔軟剤残量"
+        "name": "柔軟剤残量",
+        "state": {
+          "sufficient": "十分",
+          "low": "少ない",
+          "empty": "空"
+        },
+        "state_attributes": {
+          "raw_level": {
+            "name": "生の値"
+          }
+        }
       },
       "course": {
         "name": "コース"

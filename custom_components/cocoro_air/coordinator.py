@@ -53,6 +53,8 @@ from .wash import (
 
 _LOGGER = logging.getLogger(__name__)
 
+FAILURES_BEFORE_UNAVAILABLE = 3
+
 type CocoroConfigEntry = ConfigEntry[CocoroAccountCoordinator]
 
 
@@ -88,14 +90,23 @@ class CocoroCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             update_interval=STATE_INTERVAL,
             always_update=False,
         )
+        self._failures = 0
 
     async def _async_update_data(self) -> dict[str, Any]:
         try:
-            return await self._async_fetch()
+            data = await self._async_fetch()
         except AuthenticationError as err:
             raise ConfigEntryAuthFailed(str(err)) from err
         except CocoroError as err:
+            # The cloud fails a few percent of polls of every appliance (a 404
+            # for a device it does list); only a run of failures is an outage.
+            self._failures += 1
+            if self.data is not None and self._failures < FAILURES_BEFORE_UNAVAILABLE:
+                _LOGGER.debug("Keeping the last state of %s: %s", self.name, err)
+                return self.data
             raise UpdateFailed(str(err)) from err
+        self._failures = 0
+        return data
 
     async def _async_fetch(self) -> dict[str, Any]:
         return await self.api.async_update()

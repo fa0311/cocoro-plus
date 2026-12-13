@@ -37,7 +37,7 @@ from .entity import (
     async_add_appliance_entities,
     async_add_supply_entities,
 )
-from .wash import DOSE_OPTIONS, STATE_OPTIONS
+from .wash import DOSE_OPTIONS, LEVEL_OPTIONS, STATE_OPTIONS
 
 PARALLEL_UPDATES = 0
 
@@ -50,6 +50,8 @@ class CocoroSensorDescription(SensorEntityDescription):
     exists_fn: Callable[[Device], bool] = lambda device: True
     # Explains a missing reading: low, high, measuring, unsupported or unknown.
     has_measurement_status: bool = False
+    # Attribute names and the state keys they show.
+    attributes: dict[str, str] | None = None
 
 
 def _has_forecast(device: Device) -> bool:
@@ -143,12 +145,17 @@ WASH_SENSORS = (
         native_unit_of_measurement=UnitOfTime.MINUTES,
         state_class=SensorStateClass.MEASUREMENT,
     ),
-    # Raw dispenser levels (255 = full); their unit is not known yet.
     CocoroSensorDescription(
-        key="detergent_level", state_class=SensorStateClass.MEASUREMENT
+        key="detergent_level",
+        device_class=SensorDeviceClass.ENUM,
+        options=LEVEL_OPTIONS,
+        attributes={"raw_level": "detergent_raw_level"},
     ),
     CocoroSensorDescription(
-        key="softener_level", state_class=SensorStateClass.MEASUREMENT
+        key="softener_level",
+        device_class=SensorDeviceClass.ENUM,
+        options=LEVEL_OPTIONS,
+        attributes={"raw_level": "softener_raw_level"},
     ),
     CocoroSensorDescription(key="course"),
     CocoroSensorDescription(
@@ -221,9 +228,15 @@ class CocoroSensor(CocoroEntity[CocoroCoordinator], SensorEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
-        if not self.entity_description.has_measurement_status:
+        description = self.entity_description
+        if description.attributes:
+            return {
+                name: self.state_data.get(key)
+                for name, key in description.attributes.items()
+            }
+        if not description.has_measurement_status:
             return None
-        key = f"{self.entity_description.key}_status"
+        key = f"{description.key}_status"
         return {"measurement_status": self.state_data.get(key)}
 
 

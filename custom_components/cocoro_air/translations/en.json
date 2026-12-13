@@ -71,10 +71,30 @@
         "name": "Remaining time"
       },
       "detergent_level": {
-        "name": "Detergent level"
+        "name": "Detergent level",
+        "state": {
+          "sufficient": "Sufficient",
+          "low": "Low",
+          "empty": "Empty"
+        },
+        "state_attributes": {
+          "raw_level": {
+            "name": "Raw level"
+          }
+        }
       },
       "softener_level": {
-        "name": "Softener level"
+        "name": "Softener level",
+        "state": {
+          "sufficient": "Sufficient",
+          "low": "Low",
+          "empty": "Empty"
+        },
+        "state_attributes": {
+          "raw_level": {
+            "name": "Raw level"
+          }
+        }
       },
       "course": {
         "name": "Course"

@@ -1,5 +1,7 @@
 """Setting up an account and following its appliances."""
 
+from datetime import timedelta
+
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
@@ -68,7 +70,7 @@ async def test_setup_creates_every_appliance(
         "button.study_purifier_refresh_cloud_data": "unknown",
         "sensor.washer_operation_state": "washing",
         "sensor.washer_remaining_time": "95",
-        "sensor.washer_detergent_level": "100",
+        "sensor.washer_detergent_level": "low",
         "sensor.washer_softener_level": "unknown",
         "sensor.washer_course": "標準コース",
         "sensor.washer_reservation_time": "unknown",
@@ -265,3 +267,40 @@ async def test_only_absent_devices_can_be_deleted_by_hand(
 
     del loaded_entry.runtime_data.data[WASH_1]
     assert await async_remove_config_entry_device(hass, loaded_entry, washer)
+
+
+async def refresh_washer(hass: HomeAssistant, entry: MockConfigEntry) -> None:
+    await entry.runtime_data.data[WASH_1].async_refresh()
+    await hass.async_block_till_done()
+
+
+async def test_washer_keeps_its_last_full_state(
+    hass: HomeAssistant,
+    cloud: FakeCloud,
+    freezer: FrozenDateTimeFactory,
+    loaded_entry: MockConfigEntry,
+) -> None:
+    assert (
+        hass.states.get("sensor.washer_detergent_level").attributes["raw_level"] == 100
+    )
+    # Identification only, as the cloud answers most polls.
+    cloud.responses["sensors"] = {"data": [{"0x8A": "0x000005"}]}
+    freezer.tick(timedelta(minutes=9))
+    await refresh_washer(hass, loaded_entry)
+    assert hass.states.get("sensor.washer_operation_state").state == "washing"
+
+    freezer.tick(timedelta(minutes=2))
+    await refresh_washer(hass, loaded_entry)
+    assert hass.states.get("sensor.washer_operation_state").state == "unknown"
+
+
+async def test_only_repeated_failures_make_an_appliance_unavailable(
+    hass: HomeAssistant, cloud: FakeCloud, loaded_entry: MockConfigEntry
+) -> None:
+    cloud.errors["sensors"] = CocoroError("Device is unavailable")
+    for _ in range(2):
+        await refresh_washer(hass, loaded_entry)
+        assert hass.states.get("sensor.washer_operation_state").state == "washing"
+
+    await refresh_washer(hass, loaded_entry)
+    assert hass.states.get("sensor.washer_operation_state").state == "unavailable"

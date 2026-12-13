@@ -171,6 +171,8 @@ class FakeCloud:
         self.login_error: Exception | None = None
         self.errors: dict[str, Exception] = {}
         self.requests: list[tuple[str, str, dict[str, Any]]] = []
+        # Overrides of what a GET of a path answers.
+        self.responses: dict[str, dict[str, Any]] = {}
         self.logins = 0
 
     async def login(self, client: CocoroClient, **kwargs: Any) -> None:
@@ -213,6 +215,8 @@ class FakeCloud:
             return {"contents/supplies": WASH_SUPPLIES, "sensors": WASH_REPORT}.get(
                 path, {"data": []}
             )
+        if method == "GET" and path in self.responses:
+            return self.responses[path]
         if method == "GET":
             return {
                 "sensors-conceal/air-cleaner": AIR_STATE,
